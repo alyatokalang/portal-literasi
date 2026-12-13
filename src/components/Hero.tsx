@@ -31,11 +31,28 @@ export default function Hero({ onNavigate, stats, featuredBook }: HeroProps) {
           className="text-white py-2 px-4 text-xs font-semibold border-b border-white/10"
           style={{ backgroundColor: settings.themeColor }}
         >
-          <div className="max-w-7xl mx-auto flex items-center gap-2.5 overflow-hidden">
-            <span className="inline-flex items-center gap-1 bg-black/25 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider shrink-0">
+          <style>{`
+            @keyframes jalanTerus {
+              0% { transform: translateX(0%); }
+              100% { transform: translateX(-100%); }
+            }
+            .teks-berjalan {
+              display: inline-block;
+              white-space: nowrap;
+              padding-left: 100%;
+              animation: jalanTerus 22s linear infinite;
+            }
+            .teks-berjalan:hover {
+              animation-play-state: paused;
+            }
+          `}</style>
+          <div className="max-w-7xl mx-auto flex items-center gap-3 overflow-hidden">
+            <span className="inline-flex items-center gap-1 bg-black/25 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider shrink-0 z-10">
               <Megaphone className="w-3 h-3 text-amber-300" /> Info
             </span>
-            <p className="truncate">{settings.runningText}</p>
+            <div className="flex-1 overflow-hidden whitespace-nowrap">
+              <p className="teks-berjalan">{settings.runningText}</p>
+            </div>
           </div>
         </div>
       )}

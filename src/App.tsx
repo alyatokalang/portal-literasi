@@ -10,7 +10,7 @@ import TentangKami from './components/TentangKami';
 import { useWebSettings, WebSettingsProvider } from './context/WebSettingsContext';
 import { supabase } from './supabase';
 import { 
-  ChevronRight, Calendar, Award, TrendingUp, Eye, User, BookOpen 
+  ChevronRight, Calendar, Award, TrendingUp, Eye, User, BookOpen, Wrench, Lock 
 } from 'lucide-react';
 
 function MainApp() {
@@ -19,7 +19,6 @@ function MainApp() {
   const [currentUser, setCurrentUser] = useState<{ name: string; role: 'admin' | 'petugas' | 'kontributor' } | null>(null);
   const [viewMode, setViewMode] = useState<'portal' | 'dashboard'>('portal');
   
-  // State Data Aktual dari Supabase
   const [books, setBooks] = useState<Book[]>([]);
   const [isLoadingBooks, setIsLoadingBooks] = useState(true);
   const [initialSearch, setInitialSearch] = useState('');
@@ -30,25 +29,23 @@ function MainApp() {
     totalKunjungan: 0
   });
 
-  const { settings } = useWebSettings();
+  const { settings, newsList } = useWebSettings();
+  const publishedNews = newsList.filter((n) => n.status === 'Publikasi');
 
   const fetchPublicData = async () => {
     setIsLoadingBooks(true);
     try {
-      // 1. Ambil koleksi buku fisik aktual yang diinput petugas
       const { data: fisikData } = await supabase
         .from('buku_fisik')
         .select('*')
         .order('id', { ascending: false });
 
-      // 2. Ambil koleksi e-book yang sudah disetujui petugas
       const { data: ebookData } = await supabase
         .from('ebook')
         .select('*')
         .eq('status', 'Disetujui')
         .order('id', { ascending: false });
 
-      // 3. Hitung kunjungan buku tamu
       const { count: tamuCount } = await supabase
         .from('buku_tamu')
         .select('*', { count: 'exact', head: true });
@@ -72,34 +69,37 @@ function MainApp() {
         downloadCount: 0
       }));
 
-      const mappedEbook: Book[] = (ebookData || []).map((e: any) => ({
-        id: `ebook-${e.id}`,
-        title: e.judul || 'E-Book Digital',
-        author: e.penulis || e.pengunggah || 'Kontributor Daerah',
-        category: e.kategori === 'Lokal' ? 'lokal' : 'ebook',
-        subCategory: e.kategori || 'Digital',
-        rating: 4.9,
-        pages: e.halaman || 120,
-        year: new Date().getFullYear(),
-        status: 'Digital',
-        description: e.deskripsi || `Publikasi digital kategori ${e.kategori || 'Umum'} oleh ${e.pengunggah || 'Kontributor Perpustakaan'}.`,
-        coverUrl: e.cover_url || '',
-        coverGradient: 'from-emerald-900 to-teal-900',
-        isPaid: Boolean(e.is_paid || (e.harga && e.harga > 0)),
-        price: e.harga || 0,
-        readCount: e.jumlah_baca || 0,
-        downloadCount: e.jumlah_unduh || 0,
-        contributor: {
-          id: `c-${e.id}`,
-          name: e.pengunggah || 'Kontributor Daerah',
-          avatar: '',
-          bio: 'Kontributor aktif Portal Literasi Daerah.',
-          institution: 'Perpustakaan Daerah',
-          totalWorks: 1,
-          phone: e.no_wa || '6281234567890',
-          comments: []
-        }
-      }));
+      const mappedEbook: Book[] = (ebookData || []).map((e: any) => {
+        const isMuatanLokal = ['Lokal', 'Karya Lokal', 'Sejarah Daerah'].includes(e.kategori);
+        return {
+          id: `ebook-${e.id}`,
+          title: e.judul || 'E-Book Digital',
+          author: e.penulis || e.pengunggah || 'Kontributor Daerah',
+          category: isMuatanLokal ? 'lokal' : 'ebook',
+          subCategory: e.kategori || 'E-Book Umum',
+          rating: 4.9,
+          pages: e.halaman || 120,
+          year: new Date().getFullYear(),
+          status: 'Digital',
+          description: e.deskripsi || `Publikasi digital kategori ${e.kategori || 'Umum'} oleh ${e.pengunggah || 'Kontributor Perpustakaan'}.`,
+          coverUrl: e.cover_url || '',
+          coverGradient: isMuatanLokal ? 'from-amber-900 to-orange-950' : 'from-emerald-900 to-teal-900',
+          isPaid: Boolean(e.is_paid || (e.harga && e.harga > 0)),
+          price: e.harga || 0,
+          readCount: e.jumlah_baca || 0,
+          downloadCount: e.jumlah_unduh || 0,
+          contributor: {
+            id: `c-${e.id}`,
+            name: e.pengunggah || 'Kontributor Daerah',
+            avatar: '',
+            bio: 'Kontributor aktif Portal Literasi Daerah.',
+            institution: 'Perpustakaan Daerah',
+            totalWorks: 1,
+            phone: e.no_wa || '6281234567890',
+            comments: []
+          }
+        };
+      });
 
       const combinedBooks = [...mappedFisik, ...mappedEbook];
       setBooks(combinedBooks);
@@ -140,6 +140,51 @@ function MainApp() {
     );
   }
 
+  // TAMPILAN JIKA MODE PEMELIHARAAN AKTIF (UNTUK PENGUNJUNG UMUM)
+  if (settings.isMaintenanceMode && !currentUser) {
+    return (
+      <div className="min-h-screen bg-slate-900 text-white flex flex-col items-center justify-center p-6 text-center font-sans">
+        <div className="w-16 h-16 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center mb-6">
+          <Wrench className="w-8 h-8 text-amber-400" />
+        </div>
+        <span className="text-xs font-bold uppercase tracking-widest text-amber-400 mb-2">
+          {settings.districtName}
+        </span>
+        <h1 className="text-2xl sm:text-4xl font-extrabold max-w-xl mb-3">
+          {settings.siteName} Sedang Dalam Pemeliharaan
+        </h1>
+        <p className="text-sm text-slate-400 max-w-md leading-relaxed mb-8">
+          Kami sedang melakukan pembaruan sistem dan peningkatan kualitas layanan portal literasi. Silakan kunjungi kembali beberapa saat lagi.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <a
+            href={`https://wa.me/${settings.whatsapp.replace(/[^0-9]/g, '')}`}
+            target="_blank"
+            rel="noreferrer"
+            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition-colors"
+          >
+            Hubungi Layanan CS ({settings.whatsapp})
+          </a>
+          <button
+            onClick={() => setIsAuthModalOpen(true)}
+            className="px-5 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold rounded-xl flex items-center gap-2 cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5" /> Login Petugas / Admin
+          </button>
+        </div>
+
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={() => setIsAuthModalOpen(false)}
+          onLoginSuccess={(user) => {
+            setCurrentUser(user);
+            setViewMode('dashboard');
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
       <Navbar 
@@ -164,10 +209,16 @@ function MainApp() {
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div className="flex flex-col md:flex-row md:items-end justify-between mb-10">
                   <div>
-                    <span className="text-xs font-bold text-blue-700 uppercase tracking-wider">Koleksi Terbaru</span>
+                    <span className="text-xs font-bold uppercase tracking-wider" style={{ color: settings.themeColor }}>
+                      Koleksi Terbaru
+                    </span>
                     <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0f172a] mt-1">Koleksi Buku & E-Book Pilihan</h2>
                   </div>
-                  <button onClick={() => setActiveTab('katalog')} className="mt-4 md:mt-0 text-xs font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 hover:underline cursor-pointer">
+                  <button
+                    onClick={() => setActiveTab('katalog')}
+                    className="mt-4 md:mt-0 text-xs font-bold flex items-center gap-1 hover:underline cursor-pointer"
+                    style={{ color: settings.themeColor }}
+                  >
                     Lihat Selengkapnya di Katalog ({books.length} Koleksi) <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
@@ -194,7 +245,7 @@ function MainApp() {
                             )}
                             <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent" />
                             <span className="text-[10px] font-bold uppercase tracking-wider bg-black/50 backdrop-blur-sm px-2.5 py-0.5 rounded-full self-start z-10">
-                              {b.category === 'fisik' ? 'Buku Fisik' : b.category === 'lokal' ? 'Karya Lokal' : 'E-Book'}
+                              {b.subCategory || (b.category === 'fisik' ? 'Buku Fisik' : 'E-Book')}
                             </span>
                             <h3 className="font-bold text-sm line-clamp-2 z-10">{b.title}</h3>
                           </div>
@@ -221,7 +272,7 @@ function MainApp() {
               </div>
             </section>
 
-            {/* PERINGKAT & PRESTASI LITERASI (DINAMIS DARI KOLEKSI AKTIF) */}
+            {/* PERINGKAT & PRESTASI LITERASI */}
             <section className="py-14 bg-slate-900 text-white">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div className="text-center max-w-2xl mx-auto mb-12">
@@ -294,7 +345,7 @@ function MainApp() {
               </div>
             </section>
 
-            {/* BERITA & INFORMASI TERKINI */}
+            {/* BERITA & INFORMASI TERKINI (TERSINKRON DENGAN MASTER ADMIN) */}
             <section className="py-14 bg-slate-50">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div className="flex flex-col md:flex-row md:items-end justify-between mb-10">
@@ -302,24 +353,34 @@ function MainApp() {
                     <span className="text-xs font-bold text-amber-700 uppercase tracking-wider">Kabar Daerah</span>
                     <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0f172a] mt-1">Berita & Informasi Terkini</h2>
                   </div>
-                  <button onClick={() => setActiveTab('berita')} className="mt-4 md:mt-0 text-xs font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 hover:underline cursor-pointer">
-                    Lihat Semua Berita <ChevronRight className="w-4 h-4" />
+                  <button
+                    onClick={() => setActiveTab('berita')}
+                    className="mt-4 md:mt-0 text-xs font-bold flex items-center gap-1 hover:underline cursor-pointer"
+                    style={{ color: settings.themeColor }}
+                  >
+                    Lihat Semua Berita ({publishedNews.length}) <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
 
-                <div className="grid md:grid-cols-2 gap-6">
-                  <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-center gap-2 text-xs text-slate-400 mb-2 font-medium">
-                        <Calendar className="w-3.5 h-3.5" /><span>2026</span>
+                <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {publishedNews.slice(0, 3).map((news) => (
+                    <div key={news.id} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-center gap-2 text-xs text-slate-400 mb-2 font-medium">
+                          <Calendar className="w-3.5 h-3.5" /><span>{news.tanggal}</span>
+                        </div>
+                        <h3 className="text-base font-bold text-[#0f172a] mb-2 line-clamp-2">{news.judul}</h3>
+                        <p className="text-xs text-slate-500 leading-relaxed line-clamp-3">{news.ringkasan}</p>
                       </div>
-                      <h3 className="text-base font-bold text-[#0f172a] mb-2">{settings.runningText}</h3>
-                      <p className="text-xs text-slate-500 leading-relaxed">{settings.tagline}</p>
+                      <button
+                        onClick={() => setActiveTab('berita')}
+                        className="text-xs font-bold mt-4 inline-flex items-center gap-1 hover:underline cursor-pointer"
+                        style={{ color: settings.themeColor }}
+                      >
+                        Baca Artikel Utuh <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                    <button onClick={() => setActiveTab('berita')} className="text-xs font-bold text-blue-700 mt-4 inline-flex items-center gap-1 hover:underline cursor-pointer">
-                      Baca Artikel Utuh <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  ))}
                 </div>
               </div>
             </section>

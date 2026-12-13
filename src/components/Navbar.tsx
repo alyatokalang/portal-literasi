@@ -12,7 +12,7 @@ interface NavbarProps {
   setActiveTab: (tab: string) => void;
   onOpenAuth: () => void;
   currentUser: UserData | null;
-  onGoToDashboard?: () => void; // Fungsi baru untuk kembali ke dashboard
+  onGoToDashboard?: () => void;
 }
 
 export default function Navbar({ 
@@ -38,8 +38,8 @@ export default function Navbar({
         <div className="flex justify-between h-16">
           
           {/* Logo Section */}
-          <div className="flex items-center gap-3">
-            <div className="bg-blue-600 p-2 rounded-xl">
+          <div className="flex items-center gap-3 cursor-pointer" onClick={() => setActiveTab('beranda')}>
+            <div className="p-2 rounded-xl" style={{ backgroundColor: settings.themeColor }}>
               <BookOpen className="w-5 h-5 text-white" />
             </div>
             <div className="flex flex-col">
@@ -58,11 +58,12 @@ export default function Navbar({
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`text-xs font-bold transition-colors ${
+                className={`text-xs font-bold transition-colors cursor-pointer ${
                   activeTab === item.id 
-                    ? 'text-blue-600' 
+                    ? '' 
                     : 'text-slate-500 hover:text-slate-900'
                 }`}
+                style={activeTab === item.id ? { color: settings.themeColor } : undefined}
               >
                 {item.label}
               </button>
@@ -74,7 +75,7 @@ export default function Navbar({
             {currentUser && onGoToDashboard ? (
               <button 
                 onClick={onGoToDashboard}
-                className="flex items-center gap-2 pl-3 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-full hover:bg-slate-100 transition-all"
+                className="flex items-center gap-2 pl-3 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-full hover:bg-slate-100 transition-all cursor-pointer"
               >
                 <div className="w-7 h-7 bg-blue-100 rounded-full flex items-center justify-center text-blue-700">
                   <User className="w-4 h-4" />
@@ -88,7 +89,8 @@ export default function Navbar({
             ) : (
               <button 
                 onClick={onOpenAuth}
-                className="bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition-all shadow-sm"
+                className="text-white px-5 py-2.5 rounded-xl text-xs font-bold transition-all shadow-sm hover:opacity-90 cursor-pointer"
+                style={{ backgroundColor: settings.themeColor }}
               >
                 Sign In / Sign Up
               </button>
@@ -119,9 +121,10 @@ export default function Navbar({
               }}
               className={`block w-full text-left px-3 py-3 rounded-xl text-sm font-bold ${
                 activeTab === item.id 
-                  ? 'bg-blue-50 text-blue-700' 
+                  ? 'bg-slate-100' 
                   : 'text-slate-600 hover:bg-slate-50'
               }`}
+              style={activeTab === item.id ? { color: settings.themeColor } : undefined}
             >
               {item.label}
             </button>
@@ -153,7 +156,8 @@ export default function Navbar({
                   onOpenAuth();
                   setIsMobileMenuOpen(false);
                 }}
-                className="w-full bg-slate-900 text-white px-4 py-3 rounded-xl text-sm font-bold"
+                className="w-full text-white px-4 py-3 rounded-xl text-sm font-bold"
+                style={{ backgroundColor: settings.themeColor }}
               >
                 Sign In / Sign Up
               </button>

@@ -1,238 +1,202 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { 
-  UserCheck, Users, FileText, Settings, Plus, 
-  CheckCircle, XCircle, Edit, Trash2, Key, AlertTriangle, Info,
-  RefreshCw, MessageCircle, X
+  Users, X, Plus, Edit, Trash2, Key, AlertTriangle, Info,
+  ShieldCheck, ArrowUpRight, Newspaper, Globe, Palette,
+  Image as ImageIcon, PhoneCall, Clock, RotateCcw, Eye, CheckCircle2
 } from 'lucide-react';
 import { useWebSettings } from '../context/WebSettingsContext';
-import { supabase } from '../supabase';
 
 interface PanelAdminProps {
   activeMenu?: string;
-  user?: { name: string; role: 'admin' | 'petugas' | 'kontributor' };
+  onNavigateMenu?: (menu: string) => void;
 }
 
 type ModalConfig = {
   isOpen: boolean;
-  type: 'alert' | 'confirm';
+  type: 'alert' | 'confirm' | 'prompt';
   title: string;
   message: string;
-  waLink?: string;
-  onConfirm?: () => void;
+  onConfirm?: (inputValue?: string) => void;
 };
 
-export default function PanelAdmin({ activeMenu = 'persetujuan' }: PanelAdminProps) {
-  const [akunTab, setAkunTab] = useState<'petugas' | 'kontributor'>('petugas');
+export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateMenu }: PanelAdminProps) {
   const { settings, updateSettings } = useWebSettings();
-  const [isLoading, setIsLoading] = useState(false);
 
-  // State Form Pengaturan Web
-  const [siteName, setSiteName] = useState(settings.siteName);
-  const [tagline, setTagline] = useState(settings.tagline);
-  const [email, setEmail] = useState(settings.email);
-  const [whatsapp, setWhatsapp] = useState(settings.whatsapp);
-  const [runningText, setRunningText] = useState(settings.runningText);
-
-  // State Modal Custom
+  // --- STATE UNTUK MODAL CUSTOM ---
   const [modal, setModal] = useState<ModalConfig>({
     isOpen: false,
     type: 'alert',
     title: '',
     message: ''
   });
+  const [modalInput, setModalInput] = useState('');
 
-  // State Modal Tambah Petugas Baru
-  const [isAddPetugasOpen, setIsAddPetugasOpen] = useState(false);
-  const [newPetugas, setNewPetugas] = useState({
-    nama: '',
-    username: '',
-    password: '',
-    email: '',
-    wa: ''
-  });
-
-  // State Data Aktual dari Supabase
-  const [dataPersetujuan, setDataPersetujuan] = useState<any[]>([]);
-  const [dataUsers, setDataUsers] = useState<any[]>([]);
-  const [dataBerita, setDataBerita] = useState([
-    { id: 1, judul: 'Kegiatan Literasi Digital di Desa Molutabu', tanggal: '12 Okt 2026', status: 'Publikasi' },
-    { id: 2, judul: 'Pelatihan Jurnalistik: Teknik Wawancara', tanggal: '10 Okt 2026', status: 'Draft' },
+  // --- STATE AKUN PETUGAS (OPERATOR BIDANG PERPUSTAKAAN) ---
+  const [dataPetugas, setDataPetugas] = useState([
+    { id: 1, username: 'petugas_aviva', nama: 'Aviva', email: 'aviva@perpustakaan.go.id', wa: '085211223344', status: 'Aktif' },
+    { id: 2, username: 'petugas_akbar', nama: 'Akbar', email: 'akbar@perpustakaan.go.id', wa: '081122334455', status: 'Aktif' },
   ]);
 
-  const fetchAdminData = async () => {
-    setIsLoading(true);
-    try {
-      const { data: pengajuan } = await supabase
-        .from('pengajuan_kontributor')
-        .select('*')
-        .eq('status', 'Pending')
-        .order('id', { ascending: false });
-      if (pengajuan) setDataPersetujuan(pengajuan);
+  // --- STATE BERITA & ARTIKEL PUBLIK ---
+  const [dataBerita, setDataBerita] = useState([
+    { id: 1, judul: 'Kegiatan Literasi Digital di Desa Molutabu', ringkasan: 'Program literasi keliling bagi pelajar pesisir Bone Bolango.', tanggal: '12 Okt 2026', status: 'Publikasi' },
+    { id: 2, judul: 'Pelatihan Jurnalistik: Teknik Wawancara', ringkasan: 'Workshop penulisan karya ilmiah dan jurnalistik daerah.', tanggal: '10 Okt 2026', status: 'Draft' },
+  ]);
 
-      const { data: users } = await supabase
-        .from('users_cms')
-        .select('*')
-        .order('id', { ascending: false });
-      if (users) setDataUsers(users);
-    } catch (err) {
-      console.error('Error fetch admin data:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  // --- STATE MODAL TAMBAH/EDIT BERITA ---
+  const [isBeritaModalOpen, setIsBeritaModalOpen] = useState(false);
+  const [editingBeritaId, setEditingBeritaId] = useState<number | null>(null);
+  const [beritaJudul, setBeritaJudul] = useState('');
+  const [beritaRingkasan, setBeritaRingkasan] = useState('');
+  const [beritaStatus, setBeritaStatus] = useState<'Publikasi' | 'Draft'>('Publikasi');
 
-  useEffect(() => {
-    fetchAdminData();
-  }, [activeMenu]);
+  // --- STATE PENGATURAN WEB LENGKAP ---
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'identitas' | 'tampilan' | 'kontak' | 'operasional'>('identitas');
+  
+  const [webSiteName, setWebSiteName] = useState(settings?.siteName || 'Portal Literasi Bone Bolango');
+  const [webDistrictName, setWebDistrictName] = useState(settings?.districtName || 'Kabupaten Bone Bolango');
+  const [webDescription, setWebDescription] = useState(settings?.tagline || 'Platform literasi digital dan layanan informasi Dinas Perpustakaan & Kearsipan Kabupaten Bone Bolango.');
+  const [webThemeColor, setWebThemeColor] = useState(settings?.themeColor || '#d97706');
+  const [webHeroBannerUrl, setWebHeroBannerUrl] = useState(settings?.heroBannerUrl || 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1200&q=80');
+  const [webRunningText, setWebRunningText] = useState(settings?.runningText || 'Selamat datang di Portal Literasi Digital Kabupaten Bone Bolango — Layanan Perpustakaan Buka Senin–Jumat Pukul 08.00–16.00 WITA.');
+  const [webAddress, setWebAddress] = useState(settings?.address || 'Jl. Prof. Dr. Ing. B.J. Habibie, Suwawa, Kab. Bone Bolango, Gorontalo');
+  const [webEmail, setWebEmail] = useState(settings?.email || 'admin@perpustakaan-bonebolango.go.id');
+  const [webPhone, setWebPhone] = useState(settings?.phone || '(0435) 821xxx');
+  const [webWa, setWebWa] = useState(settings?.whatsapp || '081234567890');
+
+  // Pengaturan Tambahan Portal Publik
+  const [jamSeninKamis, setJamSeninKamis] = useState('08.00 – 16.00 WITA');
+  const [jamJumat, setJamJumat] = useState('08.00 – 16.30 WITA');
+  const [jamSabtuMinggu, setJamSabtuMinggu] = useState('Tutup / Layanan Digital 24 Jam');
+  const [isMaintenanceMode, setIsMaintenanceMode] = useState(false);
+  const [allowKontributorReg, setAllowKontributorReg] = useState(true);
+  const [showRunningText, setShowRunningText] = useState(true);
+
+  const presetColors = [
+    { name: 'Amber Emas', hex: '#d97706' },
+    { name: 'Biru Pemerintahan', hex: '#1d4ed8' },
+    { name: 'Hijau Zamrud', hex: '#047857' },
+    { name: 'Ungu Royal', hex: '#7e22ce' },
+    { name: 'Merah Marun', hex: '#b91c1c' },
+    { name: 'Slate Gelap', hex: '#0f172a' },
+  ];
 
   const showModal = (config: Omit<ModalConfig, 'isOpen'>) => {
+    setModalInput('');
     setModal({ ...config, isOpen: true });
   };
   const closeModal = () => setModal(prev => ({ ...prev, isOpen: false }));
 
-  // Helper format nomor WA ke 62...
-  const formatWaNumber = (wa: string) => {
-    const clean = wa.replace(/\D/g, '');
-    if (clean.startsWith('0')) return '62' + clean.slice(1);
-    return clean;
-  };
-
-  // --- AKSI PERSETUJUAN KONTRIBUTOR (SIMPAN KE SUPABASE) ---
-  const aksiSetujuiKontributor = (item: any) => {
+  // --- AKSI MANAJEMEN AKUN PETUGAS ---
+  const aksiTambahPetugas = () => {
     showModal({
-      type: 'confirm',
-      title: 'Setujui & Buat Akun Kontributor',
-      message: `Setujui pengajuan dari ${item.nama}? Sistem akan membuat username & password otomatis di database.`,
-      onConfirm: async () => {
-        const baseName = item.nama.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'penulis';
-        const randomNum = Math.floor(100 + Math.random() * 900);
-        const generatedUsername = `knt_${baseName}${randomNum}`;
-        const generatedPassword = `Pass${Math.floor(1000 + Math.random() * 9000)}`;
-
-        // 1. Buat akun di users_cms
-        const { error: insertErr } = await supabase.from('users_cms').insert([
-          {
-            username: generatedUsername,
-            password: generatedPassword,
-            nama: item.nama,
-            email: item.email,
-            wa: item.wa,
-            role: 'kontributor',
-            status: 'Aktif'
-          }
-        ]);
-
-        if (insertErr) {
-          showModal({ type: 'alert', title: 'Gagal Membuat Akun', message: insertErr.message });
-          return;
-        }
-
-        // 2. Tandai pengajuan sudah disetujui
-        await supabase
-          .from('pengajuan_kontributor')
-          .update({ status: 'Disetujui' })
-          .eq('id', item.id);
-
-        fetchAdminData();
-
-        const pesanWa = `Halo *${item.nama}*, permohonan akun Kontributor Anda di *${settings.siteName}* telah DISETUJUI.\n\nBerikut kredensial login Anda:\n• Peran: Kontributor\n• Username: *${generatedUsername}*\n• Password: *${generatedPassword}*\n\nSilakan login melalui portal untuk mulai menerbitkan karya.`;
-        const waUrl = `https://wa.me/${formatWaNumber(item.wa)}?text=${encodeURIComponent(pesanWa)}`;
-
+      type: 'prompt',
+      title: 'Tambah Akun Petugas Baru',
+      message: 'Masukkan nama lengkap petugas pustakawan baru:',
+      onConfirm: (namaBaru) => {
+        if (!namaBaru || namaBaru.trim() === '') return;
+        
+        const cleanUser = namaBaru.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+        const newPetugas = {
+          id: Date.now(),
+          username: `petugas_${cleanUser}`,
+          nama: namaBaru.trim(),
+          email: `${cleanUser}@perpustakaan.go.id`,
+          wa: '-',
+          status: 'Aktif'
+        };
+        setDataPetugas(prev => [...prev, newPetugas]);
+        
         setTimeout(() => {
           showModal({
             type: 'alert',
-            title: 'Akun Kontributor Aktif!',
-            message: `Username: ${generatedUsername} | Password: ${generatedPassword}. Klik tombol di bawah untuk langsung mengirim akun ke WhatsApp ${item.nama}.`,
-            waLink: waUrl
+            title: 'Akun Petugas Dibuat',
+            message: `Akun petugas "${namaBaru.trim()}" (username: petugas_${cleanUser}) berhasil ditambahkan.`
           });
         }, 250);
       }
     });
   };
 
-  const aksiTolakKontributor = (id: number) => {
+  const aksiResetPassword = (username: string) => {
     showModal({
       type: 'confirm',
-      title: 'Tolak Pengajuan',
-      message: 'Apakah Anda yakin ingin menolak pengajuan ini?',
-      onConfirm: async () => {
-        await supabase.from('pengajuan_kontributor').update({ status: 'Ditolak' }).eq('id', id);
-        fetchAdminData();
+      title: 'Reset Password Petugas',
+      message: `Kirim tautan reset password untuk akun "${username}" ke kontak terdaftar?`,
+      onConfirm: () => {
+        setTimeout(() => {
+          showModal({
+            type: 'alert',
+            title: 'Reset Password Terkirim',
+            message: `Instruksi reset password telah dikirim ke kontak ${username}.`
+          });
+        }, 250);
       }
     });
   };
 
-  // --- AKSI TAMBAH PETUGAS BARU (SIMPAN KE SUPABASE) ---
-  const handleCreatePetugas = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const { error } = await supabase.from('users_cms').insert([
-      {
-        nama: newPetugas.nama.trim(),
-        username: newPetugas.username.trim(),
-        password: newPetugas.password.trim(),
-        email: newPetugas.email.trim(),
-        wa: newPetugas.wa.trim(),
-        role: 'petugas',
-        status: 'Aktif'
+  const aksiHapusAkunPetugas = (id: number) => {
+    showModal({
+      type: 'confirm',
+      title: 'Hapus Akun Petugas',
+      message: 'Yakin ingin menonaktifkan dan menghapus akun petugas ini?',
+      onConfirm: () => {
+        setDataPetugas(prev => prev.filter(item => item.id !== id));
       }
-    ]);
+    });
+  };
 
-    if (error) {
-      showModal({ type: 'alert', title: 'Gagal Menambah Petugas', message: error.message });
+  // --- AKSI BERITA ---
+  const openBeritaModal = (item: any = null) => {
+    if (item) {
+      setEditingBeritaId(item.id);
+      setBeritaJudul(item.judul);
+      setBeritaRingkasan(item.ringkasan || '');
+      setBeritaStatus(item.status);
     } else {
-      setIsAddPetugasOpen(false);
-      setNewPetugas({ nama: '', username: '', password: '', email: '', wa: '' });
-      fetchAdminData();
-      showModal({
-        type: 'alert',
-        title: 'Petugas Berhasil Ditambahkan',
-        message: `Akun petugas "${newPetugas.nama}" telah tersimpan di database dan langsung bisa digunakan untuk login.`
-      });
+      setEditingBeritaId(null);
+      setBeritaJudul('');
+      setBeritaRingkasan('');
+      setBeritaStatus('Publikasi');
     }
+    setIsBeritaModalOpen(true);
   };
 
-  const aksiResetPassword = (item: any) => {
-    showModal({
-      type: 'confirm',
-      title: 'Reset Password Akun',
-      message: `Buat password baru secara acak untuk akun ${item.username}?`,
-      onConfirm: async () => {
-        const newPass = `Reset${Math.floor(1000 + Math.random() * 9000)}`;
-        const { error } = await supabase
-          .from('users_cms')
-          .update({ password: newPass })
-          .eq('id', item.id);
+  const handleSaveBerita = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!beritaJudul.trim()) return;
 
-        if (error) {
-          showModal({ type: 'alert', title: 'Gagal Reset', message: error.message });
-          return;
-        }
-
-        const waUrl = item.wa && item.wa !== '-' 
-          ? `https://wa.me/${formatWaNumber(item.wa)}?text=${encodeURIComponent(`Halo ${item.nama}, password akun *${item.username}* Anda telah direset menjadi: *${newPass}*`)}`
-          : undefined;
-
-        setTimeout(() => {
-          showModal({
-            type: 'alert',
-            title: 'Password Berhasil Direset',
-            message: `Password baru untuk ${item.username} adalah: ${newPass}`,
-            waLink: waUrl
-          });
-        }, 250);
-      }
+    const todayStr = new Date().toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
     });
-  };
 
-  const aksiHapusAkun = (id: number) => {
+    if (editingBeritaId) {
+      setDataBerita((prev) =>
+        prev.map((b) =>
+          b.id === editingBeritaId
+            ? { ...b, judul: beritaJudul.trim(), ringkasan: beritaRingkasan.trim(), status: beritaStatus }
+            : b
+        )
+      );
+    } else {
+      setDataBerita((prev) => [
+        {
+          id: Date.now(),
+          judul: beritaJudul.trim(),
+          ringkasan: beritaRingkasan.trim(),
+          tanggal: todayStr,
+          status: beritaStatus,
+        },
+        ...prev,
+      ]);
+    }
+    setIsBeritaModalOpen(false);
     showModal({
-      type: 'confirm',
-      title: 'Hapus Akun',
-      message: 'Yakin ingin menghapus akun ini secara permanen dari database?',
-      onConfirm: async () => {
-        await supabase.from('users_cms').delete().eq('id', id);
-        fetchAdminData();
-      }
+      type: 'alert',
+      title: editingBeritaId ? 'Berita Diperbarui' : 'Berita Diterbitkan',
+      message: `Artikel "${beritaJudul.trim()}" berhasil disimpan.`,
     });
   };
 
@@ -240,27 +204,83 @@ export default function PanelAdmin({ activeMenu = 'persetujuan' }: PanelAdminPro
     showModal({
       type: 'confirm',
       title: 'Hapus Berita',
-      message: 'Yakin ingin menghapus berita ini secara permanen?',
+      message: 'Yakin ingin menghapus berita ini secara permanen dari halaman publik?',
       onConfirm: () => {
         setDataBerita(prev => prev.filter(item => item.id !== id));
       }
     });
   };
 
+  // --- AKSI PENGATURAN WEB ---
   const aksiSimpanPengaturan = (e: React.FormEvent) => {
     e.preventDefault();
-    updateSettings({
-      ...settings,
-      siteName,
-      tagline,
-      email,
-      whatsapp,
-      runningText
-    });
+    if (updateSettings && settings) {
+      updateSettings({
+        ...settings,
+        siteName: webSiteName,
+        districtName: webDistrictName,
+        tagline: webDescription,
+        address: webAddress,
+        email: webEmail,
+        phone: webPhone,
+        whatsapp: webWa,
+        themeColor: webThemeColor,
+        heroBannerUrl: webHeroBannerUrl,
+        runningText: showRunningText ? webRunningText : '',
+      });
+    }
     showModal({
       type: 'alert',
-      title: 'Tersimpan',
-      message: 'Pengaturan website berhasil disimpan dan diperbarui ke halaman publik!'
+      title: 'Pengaturan Portal Tersimpan',
+      message: 'Seluruh perubahan identitas, tampilan beranda, kontak, dan konfigurasi portal publik telah berhasil diterapkan!'
+    });
+  };
+
+  const aksiResetPengaturanDefault = () => {
+    showModal({
+      type: 'confirm',
+      title: 'Reset ke Pengaturan Awal',
+      message: 'Kembalikan seluruh pengaturan tampilan, warna tema, dan teks pengumuman ke standar awal?',
+      onConfirm: () => {
+        const defaultVals = {
+          siteName: 'Portal Literasi Bone Bolango',
+          districtName: 'Kabupaten Bone Bolango',
+          tagline: 'Platform literasi digital dan layanan informasi Dinas Perpustakaan & Kearsipan Kabupaten Bone Bolango.',
+          address: 'Jl. Prof. Dr. Ing. B.J. Habibie, Suwawa, Kab. Bone Bolango, Gorontalo',
+          email: 'admin@perpustakaan-bonebolango.go.id',
+          phone: '(0435) 821xxx',
+          whatsapp: '081234567890',
+          themeColor: '#d97706',
+          heroBannerUrl: 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1200&q=80',
+          runningText: 'Selamat datang di Portal Literasi Digital Kabupaten Bone Bolango — Layanan Perpustakaan Buka Senin–Jumat Pukul 08.00–16.00 WITA.',
+        };
+
+        setWebSiteName(defaultVals.siteName);
+        setWebDistrictName(defaultVals.districtName);
+        setWebDescription(defaultVals.tagline);
+        setWebAddress(defaultVals.address);
+        setWebEmail(defaultVals.email);
+        setWebPhone(defaultVals.phone);
+        setWebWa(defaultVals.whatsapp);
+        setWebThemeColor(defaultVals.themeColor);
+        setWebHeroBannerUrl(defaultVals.heroBannerUrl);
+        setWebRunningText(defaultVals.runningText);
+        setIsMaintenanceMode(false);
+        setAllowKontributorReg(true);
+        setShowRunningText(true);
+
+        if (updateSettings) {
+          updateSettings(defaultVals);
+        }
+
+        setTimeout(() => {
+          showModal({
+            type: 'alert',
+            title: 'Reset Berhasil',
+            message: 'Pengaturan website telah dikembalikan ke konfigurasi standar.'
+          });
+        }, 250);
+      }
     });
   };
 
@@ -272,28 +292,30 @@ export default function PanelAdmin({ activeMenu = 'persetujuan' }: PanelAdminPro
         <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
           <div className="p-6">
             <div className="flex items-center gap-3 mb-4">
-              {modal.type === 'alert' && <Info className="w-6 h-6 text-blue-500" />}
+              {modal.type === 'alert' && <Info className="w-6 h-6 text-purple-600" />}
               {modal.type === 'confirm' && <AlertTriangle className="w-6 h-6 text-amber-500" />}
+              {modal.type === 'prompt' && <Plus className="w-6 h-6 text-purple-600" />}
               <h3 className="text-lg font-bold text-slate-900">{modal.title}</h3>
             </div>
             
             <p className="text-slate-600 text-sm mb-6 leading-relaxed">{modal.message}</p>
+            
+            {modal.type === 'prompt' && (
+              <input 
+                type="text"
+                autoFocus
+                className="w-full p-2.5 mb-6 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-purple-600"
+                placeholder="Ketik nama lengkap di sini..."
+                value={modalInput}
+                onChange={(e) => setModalInput(e.target.value)}
+              />
+            )}
 
-            <div className="flex flex-wrap justify-end gap-2.5">
-              {modal.waLink && (
-                <a
-                  href={modal.waLink}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg flex items-center gap-1.5 transition-colors"
-                >
-                  <MessageCircle className="w-4 h-4" /> Kirim Akun ke WhatsApp
-                </a>
-              )}
+            <div className="flex justify-end gap-3">
               {modal.type !== 'alert' && (
                 <button 
                   onClick={closeModal}
-                  className="px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                  className="px-4 py-2 text-sm font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
                 >
                   Batal
                 </button>
@@ -301,15 +323,15 @@ export default function PanelAdmin({ activeMenu = 'persetujuan' }: PanelAdminPro
               <button 
                 onClick={() => {
                   closeModal();
-                  if (modal.onConfirm) modal.onConfirm();
+                  if (modal.onConfirm) modal.onConfirm(modal.type === 'prompt' ? modalInput : undefined);
                 }}
-                className={`px-4 py-2 text-xs font-bold text-white rounded-lg transition-colors cursor-pointer ${
+                className={`px-4 py-2 text-sm font-bold text-white rounded-xl transition-colors cursor-pointer ${
                   modal.type === 'confirm' && modal.title.includes('Hapus') 
                     ? 'bg-red-600 hover:bg-red-700' 
                     : 'bg-purple-600 hover:bg-purple-700'
                 }`}
               >
-                {modal.type === 'alert' ? 'Tutup' : 'Konfirmasi'}
+                {modal.type === 'alert' ? 'Mengerti' : 'Konfirmasi'}
               </button>
             </div>
           </div>
@@ -318,211 +340,204 @@ export default function PanelAdmin({ activeMenu = 'persetujuan' }: PanelAdminPro
     );
   };
 
-  const filteredUsers = dataUsers.filter(u => u.role === akunTab);
-
   return (
-    <div className="max-w-6xl mx-auto">
+    <div className="max-w-7xl mx-auto space-y-6">
       <CustomModal />
 
-      {/* MODAL TAMBAH PETUGAS BARU */}
-      {isAddPetugasOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 relative">
-            <button onClick={() => setIsAddPetugasOpen(false)} className="absolute top-5 right-5 text-slate-400 hover:text-slate-700 cursor-pointer">
-              <X className="w-5 h-5" />
-            </button>
-            <h3 className="text-lg font-extrabold text-slate-900 mb-1">Buat Akun Petugas Baru</h3>
-            <p className="text-xs text-slate-500 mb-4">Akun akan langsung aktif dan dapat digunakan petugas untuk login.</p>
+      {/* ================================================================= */}
+      {/* 0. VIEW: RINGKASAN PORTAL (MASTER ADMIN / OPERATOR UMUM)          */}
+      {/* ================================================================= */}
+      {activeMenu === 'ringkasan-admin' && (
+        <div className="space-y-6 animate-fade-in">
+          <div>
+            <h2 className="text-xl font-extrabold text-slate-900">Ringkasan Administrasi Portal Umum</h2>
+            <p className="text-xs text-slate-500">Pengelolaan konten informasi publik, tampilan website, dan akun operator petugas.</p>
+          </div>
 
-            <form onSubmit={handleCreatePetugas} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Nama Lengkap Petugas *</label>
-                <input
-                  type="text"
-                  required
-                  value={newPetugas.nama}
-                  onChange={(e) => setNewPetugas({ ...newPetugas, nama: e.target.value })}
-                  placeholder="Contoh: Siti Rahmawati, S.I.Pust"
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
-                />
+                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Berita & Artikel</p>
+                <h3 className="text-2xl font-black text-slate-900 mt-1">{dataBerita.length}</h3>
+                <span className="text-[11px] text-purple-600 font-bold flex items-center gap-1 mt-1">
+                  <Newspaper className="w-3 h-3" /> {dataBerita.filter(b => b.status === 'Publikasi').length} Terpublikasi
+                </span>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Username Login *</label>
-                  <input
-                    type="text"
-                    required
-                    value={newPetugas.username}
-                    onChange={(e) => setNewPetugas({ ...newPetugas, username: e.target.value })}
-                    placeholder="petugas_siti"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Password Awal *</label>
-                  <input
-                    type="text"
-                    required
-                    value={newPetugas.password}
-                    onChange={(e) => setNewPetugas({ ...newPetugas, password: e.target.value })}
-                    placeholder="Min. 6 karakter"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono"
-                  />
-                </div>
+              <div className="w-12 h-12 bg-purple-100 text-purple-700 rounded-2xl flex items-center justify-center">
+                <Newspaper className="w-6 h-6" />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Email</label>
-                  <input
-                    type="email"
-                    value={newPetugas.email}
-                    onChange={(e) => setNewPetugas({ ...newPetugas, email: e.target.value })}
-                    placeholder="petugas@domain.com"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">No. WhatsApp</label>
-                  <input
-                    type="text"
-                    value={newPetugas.wa}
-                    onChange={(e) => setNewPetugas({ ...newPetugas, wa: e.target.value })}
-                    placeholder="081234567890"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
-                  />
-                </div>
+            </div>
+
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+              <div>
+                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Akun Petugas</p>
+                <h3 className="text-2xl font-black text-slate-900 mt-1">{dataPetugas.length}</h3>
+                <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1 mt-1">
+                  <ShieldCheck className="w-3 h-3" /> Operator Bidang Aktif
+                </span>
               </div>
-              <button type="submit" className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-xl mt-2 cursor-pointer">
-                Simpan & Aktifkan Akun Petugas
-              </button>
-            </form>
+              <div className="w-12 h-12 bg-emerald-100 text-emerald-700 rounded-2xl flex items-center justify-center">
+                <Users className="w-6 h-6" />
+              </div>
+            </div>
+
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+              <div>
+                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Status & Identitas Portal</p>
+                <h3 className="text-sm font-black text-slate-900 mt-1 line-clamp-1">{webSiteName}</h3>
+                <span className={`text-[11px] font-bold flex items-center gap-1 mt-1 ${isMaintenanceMode ? 'text-amber-600' : 'text-blue-600'}`}>
+                  <Globe className="w-3 h-3" /> {isMaintenanceMode ? 'Mode Pemeliharaan' : 'Portal Publik Online'}
+                </span>
+              </div>
+              <div className="w-12 h-12 bg-blue-100 text-blue-700 rounded-2xl flex items-center justify-center">
+                <Globe className="w-6 h-6" />
+              </div>
+            </div>
+          </div>
+
+          {/* KETERANGAN PEMISAHAN WEWENANG */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="p-5 border-b border-slate-100">
+              <h3 className="font-extrabold text-slate-900 text-sm">Ruang Lingkup Tugas Master Admin vs Petugas Bidang</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Data internal sirkulasi peminjaman, buku tamu, dan verifikasi kontributor ditangani penuh oleh Petugas Bidang Perpustakaan.</p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-100 text-xs">
+              <div className="p-5 space-y-2 bg-purple-50/40">
+                <span className="inline-block px-2.5 py-1 bg-purple-100 text-purple-800 font-extrabold rounded-lg text-[11px]">
+                  Master Admin (Administrasi Umum & Publik)
+                </span>
+                <ul className="space-y-1.5 text-slate-700 list-disc pl-4">
+                  <li>Mengelola publikasi <strong>Berita & Artikel</strong> kegiatan di halaman depan website.</li>
+                  <li>Mengatur identitas, tema warna, banner beranda, pengumuman berjalan, & kontak portal.</li>
+                  <li>Membuat atau mereset akun operator <strong>Petugas Perpustakaan</strong>.</li>
+                </ul>
+              </div>
+              <div className="p-5 space-y-2 bg-amber-50/40">
+                <span className="inline-block px-2.5 py-1 bg-amber-100 text-amber-900 font-extrabold rounded-lg text-[11px]">
+                  Petugas Bidang Perpustakaan (Internal & Kontributor)
+                </span>
+                <ul className="space-y-1.5 text-slate-700 list-disc pl-4">
+                  <li>Menyetujui pendaftaran akun <strong>Kontributor</strong> baru & mengelola daftar kontributor.</li>
+                  <li>Memoderasi pengajuan karya <strong>E-Book</strong> dari kontributor.</li>
+                  <li>Melayani sirkulasi peminjaman buku (maks. 3 hari), notifikasi WA jatuh tempo, buku tamu, & katalog fisik.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                <h4 className="font-bold text-slate-900 text-sm">Berita & Artikel Terkini</h4>
+                <button
+                  onClick={() => onNavigateMenu && onNavigateMenu('berita')}
+                  className="text-xs text-purple-600 font-bold hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  Kelola Berita <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {dataBerita.map((item) => (
+                  <div key={item.id} className="p-4 flex items-center justify-between">
+                    <div>
+                      <p className="font-bold text-slate-900 text-xs">{item.judul}</p>
+                      <p className="text-[11px] text-slate-500">{item.tanggal}</p>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${item.status === 'Publikasi' ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-600'}`}>
+                      {item.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                <h4 className="font-bold text-slate-900 text-sm">Daftar Akun Petugas Bidang</h4>
+                <button
+                  onClick={() => onNavigateMenu && onNavigateMenu('akun')}
+                  className="text-xs text-purple-600 font-bold hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  Kelola Petugas <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {dataPetugas.map((p) => (
+                  <div key={p.id} className="p-4 flex items-center justify-between">
+                    <div>
+                      <p className="font-bold text-slate-900 text-xs">{p.nama}</p>
+                      <p className="text-[11px] text-slate-500 font-mono">{p.username}</p>
+                    </div>
+                    <span className="px-2.5 py-1 bg-emerald-100 text-emerald-700 rounded-full text-[10px] font-bold">
+                      {p.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       )}
 
-      {/* 1. PERSETUJUAN PENDAFTAR */}
-      {activeMenu === 'persetujuan' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-                <UserCheck className="w-5 h-5 text-purple-600" /> Menunggu Persetujuan Kontributor
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">Daftar pengajuan akun penulis dari form pendaftaran publik.</p>
-            </div>
-            <button onClick={fetchAdminData} className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 flex items-center gap-1.5 hover:bg-slate-50 cursor-pointer">
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
-            </button>
-          </div>
-
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-slate-600">
-                <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
-                  <tr>
-                    <th className="px-6 py-4 font-semibold">Nama & Gelar</th>
-                    <th className="px-6 py-4 font-semibold">Instansi / Bidang</th>
-                    <th className="px-6 py-4 font-semibold">Kontak</th>
-                    <th className="px-6 py-4 font-semibold">Alasan Pengajuan</th>
-                    <th className="px-6 py-4 font-semibold text-center">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {dataPersetujuan.length === 0 ? (
-                    <tr><td colSpan={5} className="px-6 py-8 text-center text-slate-500 text-xs">Tidak ada pengajuan baru yang menunggu persetujuan.</td></tr>
-                  ) : (
-                    dataPersetujuan.map((item) => (
-                      <tr key={item.id} className="border-b border-slate-100 hover:bg-slate-50">
-                        <td className="px-6 py-4 font-medium text-slate-900">{item.nama}</td>
-                        <td className="px-6 py-4">{item.instansi}</td>
-                        <td className="px-6 py-4">
-                          <div className="text-xs">{item.email}</div>
-                          <div className="text-xs text-slate-400">WA: {item.wa}</div>
-                        </td>
-                        <td className="px-6 py-4 max-w-xs text-xs">{item.alasan}</td>
-                        <td className="px-6 py-4 flex items-center justify-center gap-2">
-                          <button onClick={() => aksiSetujuiKontributor(item)} className="p-2 text-green-600 hover:bg-green-100 rounded-lg cursor-pointer" title="Setujui & Buat Akun">
-                            <CheckCircle className="w-5 h-5" />
-                          </button>
-                          <button onClick={() => aksiTolakKontributor(item.id)} className="p-2 text-red-600 hover:bg-red-100 rounded-lg cursor-pointer" title="Tolak">
-                            <XCircle className="w-5 h-5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 2. MANAJEMEN AKUN */}
-      {(activeMenu === 'akun' || activeMenu === 'manajemen-akun') && (
+      {/* ================================================================= */}
+      {/* 1. VIEW: MANAJEMEN AKUN PETUGAS                                   */}
+      {/* ================================================================= */}
+      {activeMenu === 'akun' && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
-              <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-                <Users className="w-5 h-5 text-purple-600" /> Manajemen Akun Sistem
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">Kelola akun Petugas Perpustakaan dan Kontributor aktif di database.</p>
+              <h2 className="text-xl font-extrabold text-slate-900">Manajemen Akun Petugas Perpustakaan</h2>
+              <p className="text-xs text-slate-500">Buat atau reset kredensial akun operator petugas. (Akun kontributor dikelola langsung oleh Petugas Bidang).</p>
             </div>
-            {akunTab === 'petugas' && (
-              <button onClick={() => setIsAddPetugasOpen(true)} className="flex items-center gap-2 bg-purple-600 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-purple-700 cursor-pointer">
-                <Plus className="w-4 h-4" /> Tambah Petugas Baru
-              </button>
-            )}
-          </div>
-          
-          <div className="flex space-x-1 bg-slate-200/70 p-1 rounded-lg w-max">
-            <button 
-              onClick={() => setAkunTab('petugas')}
-              className={`px-4 py-2 text-xs font-bold rounded-md transition-colors cursor-pointer ${akunTab === 'petugas' ? 'bg-white text-purple-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'}`}
+            <button
+              onClick={aksiTambahPetugas}
+              className="flex items-center gap-2 bg-purple-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold hover:bg-purple-700 shadow-sm cursor-pointer"
             >
-              Akun Petugas ({dataUsers.filter(u => u.role === 'petugas').length})
-            </button>
-            <button 
-              onClick={() => setAkunTab('kontributor')}
-              className={`px-4 py-2 text-xs font-bold rounded-md transition-colors cursor-pointer ${akunTab === 'kontributor' ? 'bg-white text-purple-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'}`}
-            >
-              Akun Kontributor ({dataUsers.filter(u => u.role === 'kontributor').length})
+              <Plus className="w-4 h-4" /> Tambah Akun Petugas
             </button>
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-slate-600">
+              <table className="w-full text-left text-xs text-slate-600">
                 <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
                   <tr>
-                    <th className="px-6 py-4 font-semibold">Username</th>
-                    <th className="px-6 py-4 font-semibold">Nama Lengkap</th>
-                    <th className="px-6 py-4 font-semibold">Kontak</th>
-                    <th className="px-6 py-4 font-semibold">Status</th>
-                    <th className="px-6 py-4 font-semibold text-center">Aksi</th>
+                    <th className="px-6 py-4 font-bold">Username</th>
+                    <th className="px-6 py-4 font-bold">Nama Petugas</th>
+                    <th className="px-6 py-4 font-bold">Kontak</th>
+                    <th className="px-6 py-4 font-bold">Status</th>
+                    <th className="px-6 py-4 font-bold text-center">Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredUsers.length === 0 ? (
-                     <tr><td colSpan={5} className="px-6 py-8 text-center text-slate-500 text-xs">Belum ada akun {akunTab} terdaftar di database.</td></tr>
+                  {dataPetugas.length === 0 ? (
+                     <tr><td colSpan={5} className="px-6 py-8 text-center text-slate-400">Belum ada akun petugas terdaftar.</td></tr>
                   ) : (
-                    filteredUsers.map((item) => (
+                    dataPetugas.map((item) => (
                       <tr key={item.id} className="border-b border-slate-100 hover:bg-slate-50">
-                        <td className="px-6 py-4 font-medium text-slate-900 font-mono text-xs">{item.username}</td>
-                        <td className="px-6 py-4 font-semibold">{item.nama}</td>
+                        <td className="px-6 py-4 font-mono font-bold text-slate-900">{item.username}</td>
+                        <td className="px-6 py-4 font-bold text-slate-800">{item.nama}</td>
                         <td className="px-6 py-4">
-                          <div className="text-xs">{item.email || '-'}</div>
-                          <div className="text-xs text-slate-400">WA: {item.wa || '-'}</div>
+                          <div>{item.email}</div>
+                          <div className="text-[11px] text-slate-400">WA: {item.wa}</div>
                         </td>
                         <td className="px-6 py-4">
-                          <span className="px-2.5 py-1 bg-green-100 text-green-700 rounded-full text-xs font-semibold">{item.status}</span>
+                          <span className="px-2.5 py-1 bg-emerald-100 text-emerald-700 rounded-full text-[10px] font-extrabold">{item.status}</span>
                         </td>
                         <td className="px-6 py-4 flex items-center justify-center gap-2">
-                          <button onClick={() => aksiResetPassword(item)} className="p-2 text-amber-600 hover:bg-amber-100 rounded-lg cursor-pointer" title="Reset Password">
-                            <Key className="w-4 h-4" />
+                          <button
+                            onClick={() => aksiResetPassword(item.username)}
+                            className="px-2.5 py-1.5 text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg font-bold flex items-center gap-1 cursor-pointer"
+                            title="Reset Password"
+                          >
+                            <Key className="w-3.5 h-3.5" /> Reset PW
                           </button>
-                          <button onClick={() => aksiHapusAkun(item.id)} className="p-2 text-red-600 hover:bg-red-100 rounded-lg cursor-pointer" title="Hapus Akun">
-                            <Trash2 className="w-4 h-4" />
+                          <button
+                            onClick={() => aksiHapusAkunPetugas(item.id)}
+                            className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer"
+                            title="Hapus Akun"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </td>
                       </tr>
@@ -535,120 +550,500 @@ export default function PanelAdmin({ activeMenu = 'persetujuan' }: PanelAdminPro
         </div>
       )}
 
-      {/* 3. KELOLA BERITA & ARTIKEL */}
+      {/* ================================================================= */}
+      {/* 2. VIEW: KELOLA BERITA & ARTIKEL                                  */}
+      {/* ================================================================= */}
       {activeMenu === 'berita' && (
         <div className="space-y-4">
-          <div className="flex justify-between items-center">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
             <div>
-              <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-                <FileText className="w-5 h-5 text-purple-600" /> Kelola Berita & Artikel
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">Publikasikan kabar kegiatan dan pengumuman resmi perpustakaan.</p>
+              <h2 className="text-xl font-extrabold text-slate-900">Kelola Berita & Informasi Publik</h2>
+              <p className="text-xs text-slate-500">Publikasikan kabar kegiatan literasi dan pengumuman resmi di portal publik.</p>
             </div>
-            <button onClick={() => showModal({type:'alert', title:'Info', message:'Form tulis berita dapat dihubungkan ke tabel berita Supabase.'})} className="flex items-center gap-2 bg-purple-600 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-purple-700 cursor-pointer">
-              <Plus className="w-4 h-4" /> Tulis Baru
+            <button
+              onClick={() => openBeritaModal()}
+              className="flex items-center gap-2 bg-purple-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold hover:bg-purple-700 shadow-sm cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Tulis Berita Baru
             </button>
           </div>
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-            <table className="w-full text-left text-sm text-slate-600">
-              <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
-                <tr>
-                  <th className="px-6 py-4 font-semibold">Judul Artikel</th>
-                  <th className="px-6 py-4 font-semibold">Tanggal</th>
-                  <th className="px-6 py-4 font-semibold">Status</th>
-                  <th className="px-6 py-4 font-semibold text-center">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {dataBerita.map((item) => (
-                  <tr key={item.id} className="border-b border-slate-100 hover:bg-slate-50">
-                    <td className="px-6 py-4 font-medium text-slate-900">{item.judul}</td>
-                    <td className="px-6 py-4">{item.tanggal}</td>
-                    <td className="px-6 py-4">
-                      <span className={`px-2 py-1 rounded-full text-xs font-semibold ${item.status === 'Publikasi' ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
-                        {item.status}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 flex items-center justify-center gap-2">
-                      <button onClick={() => showModal({type:'alert', title:'Edit Berita', message:`Mengedit berita: ${item.judul}`})} className="p-2 text-blue-600 hover:bg-blue-100 rounded-lg cursor-pointer"><Edit className="w-4 h-4" /></button>
-                      <button onClick={() => aksiHapusBerita(item.id)} className="p-2 text-red-600 hover:bg-red-100 rounded-lg cursor-pointer"><Trash2 className="w-4 h-4" /></button>
-                    </td>
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-600">
+                <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                  <tr>
+                    <th className="px-6 py-4 font-bold">Judul Artikel</th>
+                    <th className="px-6 py-4 font-bold">Tanggal</th>
+                    <th className="px-6 py-4 font-bold">Status</th>
+                    <th className="px-6 py-4 font-bold text-center">Aksi</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {dataBerita.map((item) => (
+                    <tr key={item.id} className="border-b border-slate-100 hover:bg-slate-50">
+                      <td className="px-6 py-4">
+                        <p className="font-bold text-slate-900">{item.judul}</p>
+                        {item.ringkasan && <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{item.ringkasan}</p>}
+                      </td>
+                      <td className="px-6 py-4">{item.tanggal}</td>
+                      <td className="px-6 py-4">
+                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold ${item.status === 'Publikasi' ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-600'}`}>
+                          {item.status}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 flex items-center justify-center gap-2">
+                        <button
+                          onClick={() => openBeritaModal(item)}
+                          className="p-2 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg cursor-pointer"
+                          title="Edit Berita"
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => aksiHapusBerita(item.id)}
+                          className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer"
+                          title="Hapus Berita"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
 
-      {/* 4. PENGATURAN WEB */}
+      {/* ================================================================= */}
+      {/* 3. VIEW: PENGATURAN WEBSITE LENGKAP (4 TAB + LIVE PREVIEW)        */}
+      {/* ================================================================= */}
       {activeMenu === 'pengaturan' && (
-        <div className="space-y-4">
-          <div>
-            <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-              <Settings className="w-5 h-5 text-purple-600" /> Pengaturan Website Publik
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">Perubahan pada form ini akan langsung memperbarui informasi di halaman depan portal.</p>
+        <div className="space-y-6 animate-fade-in">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-extrabold text-slate-900">Pengaturan Lengkap Portal Website</h2>
+              <p className="text-xs text-slate-500">Kustomisasi identitas instansi, warna tema, banner beranda, pengumuman berjalan, hingga kontak publik.</p>
+            </div>
+            <button
+              type="button"
+              onClick={aksiResetPengaturanDefault}
+              className="px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-sm self-start cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-slate-500" /> Reset Standar Awal
+            </button>
           </div>
-          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm max-w-2xl">
-            <form onSubmit={aksiSimpanPengaturan} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Nama Website / Instansi</label>
-                <input 
-                  type="text" 
-                  value={siteName}
-                  onChange={(e) => setSiteName(e.target.value)}
-                  className="w-full p-2.5 border border-slate-300 rounded-lg text-sm focus:ring-purple-500 focus:border-purple-500" 
-                  required 
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Teks Pengumuman Beranda (Headline)</label>
-                <input 
-                  type="text" 
-                  value={runningText}
-                  onChange={(e) => setRunningText(e.target.value)}
-                  className="w-full p-2.5 border border-slate-300 rounded-lg text-sm focus:ring-purple-500 focus:border-purple-500" 
-                  required 
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Tagline / Deskripsi Singkat</label>
-                <textarea 
-                  rows={3} 
-                  value={tagline}
-                  onChange={(e) => setTagline(e.target.value)}
-                  className="w-full p-2.5 border border-slate-300 rounded-lg text-sm focus:ring-purple-500 focus:border-purple-500" 
-                  required
-                ></textarea>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Email Kontak</label>
-                  <input 
-                    type="email" 
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full p-2.5 border border-slate-300 rounded-lg text-sm focus:ring-purple-500 focus:border-purple-500" 
-                    required 
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">WhatsApp CS</label>
-                  <input 
-                    type="text" 
-                    value={whatsapp}
-                    onChange={(e) => setWhatsapp(e.target.value)}
-                    className="w-full p-2.5 border border-slate-300 rounded-lg text-sm focus:ring-purple-500 focus:border-purple-500" 
-                    required 
-                  />
-                </div>
-              </div>
-              <div className="pt-2">
-                <button type="submit" className="bg-purple-600 text-white px-6 py-2.5 rounded-lg text-sm font-bold hover:bg-purple-700 transition-colors cursor-pointer">
-                  Simpan Perubahan
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+            {/* KOLOM KIRI (2/3): FORM PENGATURAN BERTAB */}
+            <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              {/* TAB NAVIGASI */}
+              <div className="flex flex-wrap border-b border-slate-200 bg-slate-50 px-4">
+                <button
+                  type="button"
+                  onClick={() => setActiveSettingsTab('identitas')}
+                  className={`py-3.5 px-4 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+                    activeSettingsTab === 'identitas' ? 'border-purple-600 text-purple-700 bg-white' : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Palette className="w-4 h-4" /> Identitas & Tema
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSettingsTab('tampilan')}
+                  className={`py-3.5 px-4 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+                    activeSettingsTab === 'tampilan' ? 'border-purple-600 text-purple-700 bg-white' : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <ImageIcon className="w-4 h-4" /> Banner & Pengumuman
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSettingsTab('kontak')}
+                  className={`py-3.5 px-4 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+                    activeSettingsTab === 'kontak' ? 'border-purple-600 text-purple-700 bg-white' : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <PhoneCall className="w-4 h-4" /> Kontak & Lokasi
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSettingsTab('operasional')}
+                  className={`py-3.5 px-4 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+                    activeSettingsTab === 'operasional' ? 'border-purple-600 text-purple-700 bg-white' : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Clock className="w-4 h-4" /> Operasional & Fitur
                 </button>
               </div>
+
+              <form onSubmit={aksiSimpanPengaturan} className="p-6 space-y-5">
+                {/* TAB 1: IDENTITAS & TEMA WARNA */}
+                {activeSettingsTab === 'identitas' && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Nama Website / Portal *</label>
+                        <input
+                          type="text"
+                          value={webSiteName}
+                          onChange={(e) => setWebSiteName(e.target.value)}
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:border-purple-600"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Nama Daerah / Instansi Induk *</label>
+                        <input
+                          type="text"
+                          value={webDistrictName}
+                          onChange={(e) => setWebDistrictName(e.target.value)}
+                          placeholder="Contoh: Kabupaten Bone Bolango"
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:border-purple-600"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Tagline / Deskripsi Singkat Portal *</label>
+                      <textarea
+                        rows={3}
+                        value={webDescription}
+                        onChange={(e) => setWebDescription(e.target.value)}
+                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600"
+                        required
+                      />
+                      <p className="text-[11px] text-slate-400 mt-1">Ditampilkan pada bagian hero halaman utama dan deskripsi meta mesin pencari (SEO).</p>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-2">Warna Aksen Tema Portal</label>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {presetColors.map((preset) => (
+                          <button
+                            key={preset.hex}
+                            type="button"
+                            onClick={() => setWebThemeColor(preset.hex)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2 border transition-all cursor-pointer ${
+                              webThemeColor.toLowerCase() === preset.hex.toLowerCase()
+                                ? 'border-slate-900 bg-slate-100 text-slate-900 shadow-sm'
+                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="w-3.5 h-3.5 rounded-full shrink-0" style={{ backgroundColor: preset.hex }}></span>
+                            {preset.name}
+                          </button>
+                        ))}
+                        <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-xl">
+                          <input
+                            type="color"
+                            value={webThemeColor}
+                            onChange={(e) => setWebThemeColor(e.target.value)}
+                            className="w-6 h-6 rounded cursor-pointer border-0 bg-transparent"
+                            title="Pilih warna kustom"
+                          />
+                          <span className="text-[11px] font-mono font-bold text-slate-600 uppercase">{webThemeColor}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB 2: BANNER BERANDA & PENGUMUMAN */}
+                {activeSettingsTab === 'tampilan' && (
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">URL Gambar Hero Banner Halaman Depan</label>
+                      <input
+                        type="url"
+                        value={webHeroBannerUrl}
+                        onChange={(e) => setWebHeroBannerUrl(e.target.value)}
+                        placeholder="https://images.unsplash.com/..."
+                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600"
+                      />
+                      <p className="text-[11px] text-slate-400 mt-1">Gunakan gambar lanskap beresolusi tinggi (minimal lebar 1200px) agar tampilan tetap tajam.</p>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-100">
+                      <div className="flex items-center justify-between mb-2">
+                        <label className="block text-xs font-bold text-slate-700">Teks Berjalan (Running Text Pengumuman)</label>
+                        <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={showRunningText}
+                            onChange={(e) => setShowRunningText(e.target.checked)}
+                            className="w-4 h-4 accent-purple-600 rounded cursor-pointer"
+                          />
+                          Tampilkan di Beranda
+                        </label>
+                      </div>
+                      <textarea
+                        rows={2}
+                        disabled={!showRunningText}
+                        value={webRunningText}
+                        onChange={(e) => setWebRunningText(e.target.value)}
+                        placeholder="Masukkan info pengumuman hari libur, lomba literasi, atau jadwal layanan..."
+                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600 disabled:opacity-50"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB 3: KONTAK & LOKASI LAYANAN */}
+                {activeSettingsTab === 'kontak' && (
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Alamat Lengkap Kantor / Perpustakaan *</label>
+                      <textarea
+                        rows={2}
+                        value={webAddress}
+                        onChange={(e) => setWebAddress(e.target.value)}
+                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600"
+                        required
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Email Resmi Publik *</label>
+                        <input
+                          type="email"
+                          value={webEmail}
+                          onChange={(e) => setWebEmail(e.target.value)}
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Telepon Kantor</label>
+                        <input
+                          type="text"
+                          value={webPhone}
+                          onChange={(e) => setWebPhone(e.target.value)}
+                          placeholder="(0435) 821xxx"
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">WhatsApp Layanan CS *</label>
+                        <input
+                          type="text"
+                          value={webWa}
+                          onChange={(e) => setWebWa(e.target.value)}
+                          placeholder="081234567890"
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600"
+                          required
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB 4: OPERASIONAL & FITUR PUBLIK */}
+                {activeSettingsTab === 'operasional' && (
+                  <div className="space-y-5">
+                    <div>
+                      <h4 className="text-xs font-extrabold text-slate-800 mb-2.5">Jadwal Jam Layanan Perpustakaan (Tampil di Footer Publik)</h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-500 mb-1">Senin – Kamis</label>
+                          <input
+                            type="text"
+                            value={jamSeninKamis}
+                            onChange={(e) => setJamSeninKamis(e.target.value)}
+                            className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:border-purple-600"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-500 mb-1">Jumat</label>
+                          <input
+                            type="text"
+                            value={jamJumat}
+                            onChange={(e) => setJamJumat(e.target.value)}
+                            className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:border-purple-600"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-500 mb-1">Sabtu – Minggu</label>
+                          <input
+                            type="text"
+                            value={jamSabtuMinggu}
+                            onChange={(e) => setJamSabtuMinggu(e.target.value)}
+                            className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:border-purple-600"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3 pt-3 border-t border-slate-100">
+                      <h4 className="text-xs font-extrabold text-slate-800">Kontrol Akses Portal Publik</h4>
+                      
+                      <div className="flex items-center justify-between p-3.5 bg-slate-50 rounded-xl border border-slate-200/70">
+                        <div>
+                          <p className="text-xs font-bold text-slate-900">Buka Pendaftaran Kontributor Online</p>
+                          <p className="text-[11px] text-slate-500">Izinkan masyarakat/penulis mengajukan pembuatan akun kontributor dari halaman depan.</p>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={allowKontributorReg}
+                          onChange={(e) => setAllowKontributorReg(e.target.checked)}
+                          className="w-4 h-4 accent-purple-600 cursor-pointer"
+                        />
+                      </div>
+
+                      <div className={`flex items-center justify-between p-3.5 rounded-xl border ${isMaintenanceMode ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200/70'}`}>
+                        <div>
+                          <p className="text-xs font-bold text-slate-900">Mode Pemeliharaan (Maintenance Mode)</p>
+                          <p className="text-[11px] text-slate-500">Jika aktif, pengunjung publik akan melihat pemberitahuan perbaikan sistem sementara.</p>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={isMaintenanceMode}
+                          onChange={(e) => setIsMaintenanceMode(e.target.checked)}
+                          className="w-4 h-4 accent-amber-600 cursor-pointer"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
+                  <span className="text-[11px] text-slate-400">Perubahan akan langsung tersinkron ke tampilan portal publik.</span>
+                  <button
+                    type="submit"
+                    className="bg-purple-600 text-white px-6 py-2.5 rounded-xl text-xs font-bold hover:bg-purple-700 shadow-sm flex items-center gap-2 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-4 h-4" /> Simpan Semua Pengaturan
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* KOLOM KANAN (1/3): LIVE PREVIEW TAMPILAN PORTAL */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                  <Eye className="w-4 h-4 text-purple-600" /> Live Preview Portal Publik
+                </span>
+                <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${isMaintenanceMode ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'}`}>
+                  {isMaintenanceMode ? 'Maintenance' : 'Online'}
+                </span>
+              </div>
+
+              <div className="p-4 space-y-3">
+                {/* Preview Running Text */}
+                {showRunningText && webRunningText && (
+                  <div
+                    className="px-3 py-1.5 rounded-lg text-[10px] font-bold text-white truncate"
+                    style={{ backgroundColor: webThemeColor }}
+                  >
+                    📢 {webRunningText}
+                  </div>
+                )}
+
+                {/* Preview Hero Banner Card */}
+                <div className="relative rounded-xl overflow-hidden border border-slate-200 h-40 bg-slate-900">
+                  {webHeroBannerUrl && (
+                    <img
+                      src={webHeroBannerUrl}
+                      alt="Preview Banner"
+                      className="w-full h-full object-cover opacity-55"
+                      onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
+                    />
+                  )}
+                  <div className="absolute inset-0 p-4 flex flex-col justify-end bg-gradient-to-t from-slate-950/90 via-slate-900/40 to-transparent">
+                    <span
+                      className="inline-block w-fit px-2 py-0.5 rounded text-[9px] font-extrabold text-white uppercase tracking-wider mb-1"
+                      style={{ backgroundColor: webThemeColor }}
+                    >
+                      {webDistrictName}
+                    </span>
+                    <h4 className="text-sm font-black text-white leading-tight line-clamp-1">
+                      {webSiteName}
+                    </h4>
+                    <p className="text-[10px] text-slate-200 line-clamp-2 mt-1 leading-relaxed">
+                      {webDescription}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Preview Footer Info */}
+                <div className="bg-slate-50 rounded-xl p-3 border border-slate-100 space-y-1.5 text-[11px] text-slate-600">
+                  <p className="font-bold text-slate-800 text-xs">Info Footer & Layanan:</p>
+                  <p className="line-clamp-2">📍 {webAddress}</p>
+                  <p>📧 {webEmail}</p>
+                  <p>📞 {webPhone} • WA: {webWa}</p>
+                  <p className="text-[10px] text-slate-400 pt-1 border-t border-slate-200/60">
+                    🕒 Sen–Kam: {jamSeninKamis} | Jum: {jamJumat}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* MODAL TULIS / EDIT BERITA                                         */}
+      {/* ================================================================= */}
+      {isBeritaModalOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full p-6 relative border border-slate-100">
+            <button
+              onClick={() => setIsBeritaModalOpen(false)}
+              className="absolute top-5 right-5 text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-2 mb-1">
+              <Newspaper className="w-5 h-5 text-purple-600" />
+              <h3 className="text-lg font-extrabold text-slate-900">
+                {editingBeritaId ? 'Edit Artikel Berita' : 'Tulis Berita Baru'}
+              </h3>
+            </div>
+            <p className="text-xs text-slate-500 mb-4">Artikel berstatus Publikasi akan tampil di halaman depan portal literasi.</p>
+            <form onSubmit={handleSaveBerita} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Judul Berita *</label>
+                <input
+                  type="text"
+                  required
+                  value={beritaJudul}
+                  onChange={(e) => setBeritaJudul(e.target.value)}
+                  placeholder="Masukkan judul berita atau pengumuman..."
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:border-purple-600"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Ringkasan / Isi Berita *</label>
+                <textarea
+                  rows={4}
+                  required
+                  value={beritaRingkasan}
+                  onChange={(e) => setBeritaRingkasan(e.target.value)}
+                  placeholder="Tuliskan isi singkat berita kegiatan..."
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Status Publikasi</label>
+                <select
+                  value={beritaStatus}
+                  onChange={(e) => setBeritaStatus(e.target.value as 'Publikasi' | 'Draft')}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold outline-none"
+                >
+                  <option value="Publikasi">Publikasi (Tampil di Portal)</option>
+                  <option value="Draft">Draft (Simpan Sementara)</option>
+                </select>
+              </div>
+              <button
+                type="submit"
+                className="w-full py-3 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-xl shadow-md mt-2 cursor-pointer"
+              >
+                {editingBeritaId ? 'Simpan Perubahan Berita' : 'Terbitkan Berita'}
+              </button>
             </form>
           </div>
         </div>

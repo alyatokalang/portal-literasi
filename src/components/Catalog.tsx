@@ -45,10 +45,12 @@ interface CatalogProps {
 export default function Catalog({ filterCategory = 'semua', initialSearch = '', customBooks }: CatalogProps) {
   const [searchTerm, setSearchTerm] = useState(initialSearch);
   const [selectedCategory, setSelectedCategory] = useState(filterCategory);
+  const [selectedSubCategory, setSelectedSubCategory] = useState('semua');
   
   useEffect(() => {
     setSearchTerm(initialSearch);
     setSelectedCategory(filterCategory);
+    setSelectedSubCategory('semua');
   }, [initialSearch, filterCategory]);
 
   // State Modal Detail & Pembaca
@@ -57,12 +59,17 @@ export default function Catalog({ filterCategory = 'semua', initialSearch = '', 
   const [isReading, setIsReading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
 
-  // Filter Buku berdasarkan Search & Kategori
+  const availableSubCategories = Array.from(
+    new Set(customBooks.map((b) => b.subCategory).filter(Boolean))
+  ) as string[];
+
+  // Filter Buku berdasarkan Search, Kategori Utama, & Genre/Sub-Kategori
   const filteredBooks = customBooks.filter((book) => {
     const matchesSearch = book.title.toLowerCase().includes(searchTerm.toLowerCase()) || 
                           book.author.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCategory = selectedCategory === 'semua' || book.category === selectedCategory;
-    return matchesSearch && matchesCategory;
+    const matchesSub = selectedSubCategory === 'semua' || book.subCategory === selectedSubCategory;
+    return matchesSearch && matchesCategory && matchesSub;
   });
 
   const handleOpenBook = (book: Book) => {
@@ -117,12 +124,15 @@ export default function Catalog({ filterCategory = 'semua', initialSearch = '', 
           </div>
         </div>
 
-        {/* TAB KATEGORI */}
-        <div className="flex gap-2 overflow-x-auto pb-4 mb-6 no-scrollbar">
+        {/* TAB KATEGORI UTAMA */}
+        <div className="flex gap-2 overflow-x-auto pb-2 mb-3 no-scrollbar">
           {['semua', 'ebook', 'lokal', 'fisik'].map((cat) => (
             <button
               key={cat}
-              onClick={() => setSelectedCategory(cat)}
+              onClick={() => {
+                setSelectedCategory(cat);
+                setSelectedSubCategory('semua');
+              }}
               className={`px-4 py-2 rounded-xl text-xs font-bold capitalize whitespace-nowrap transition-all cursor-pointer ${
                 selectedCategory === cat 
                   ? 'bg-slate-900 text-white shadow-md' 
@@ -133,6 +143,36 @@ export default function Catalog({ filterCategory = 'semua', initialSearch = '', 
             </button>
           ))}
         </div>
+
+        {/* FILTER GENRE / SUB-KATEGORI DINAMIS */}
+        {availableSubCategories.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-4 mb-4 no-scrollbar">
+            <span className="text-[11px] font-bold text-slate-400 mr-1 shrink-0">Genre:</span>
+            <button
+              onClick={() => setSelectedSubCategory('semua')}
+              className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                selectedSubCategory === 'semua'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Semua Genre
+            </button>
+            {availableSubCategories.map((sub) => (
+              <button
+                key={sub}
+                onClick={() => setSelectedSubCategory(sub)}
+                className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  selectedSubCategory === sub
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {sub}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* GRID DAFTAR BUKU */}
         {filteredBooks.length > 0 ? (
@@ -157,11 +197,11 @@ export default function Catalog({ filterCategory = 'semua', initialSearch = '', 
                     )}
                     <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-black/30" />
 
-                    <div className="flex justify-between items-center z-10">
-                      <span className="text-[10px] font-bold uppercase tracking-wider bg-black/50 backdrop-blur-sm px-2.5 py-0.5 rounded-full">
-                        {b.category === 'fisik' ? 'Fisik' : b.category}
+                    <div className="flex justify-between items-center z-10 gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider bg-black/50 backdrop-blur-sm px-2.5 py-0.5 rounded-full truncate">
+                        {b.subCategory || (b.category === 'fisik' ? 'Fisik' : b.category)}
                       </span>
-                      <span className="flex items-center gap-1 text-[10px] font-bold bg-amber-400 text-slate-900 px-2 py-0.5 rounded-full">
+                      <span className="flex items-center gap-1 text-[10px] font-bold bg-amber-400 text-slate-900 px-2 py-0.5 rounded-full shrink-0">
                         <Star className="w-3 h-3 fill-slate-900" /> {b.rating}
                       </span>
                     </div>
@@ -287,7 +327,7 @@ export default function Catalog({ filterCategory = 'semua', initialSearch = '', 
                     )}
                     <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-transparent to-black/30" />
                     <span className="text-xs font-extrabold uppercase tracking-wider bg-black/50 px-3 py-1 rounded-full self-start z-10 backdrop-blur-sm">
-                      {selectedBook.category}
+                      {selectedBook.subCategory || selectedBook.category}
                     </span>
                     <h4 className="font-bold text-lg z-10">{selectedBook.title}</h4>
                   </div>

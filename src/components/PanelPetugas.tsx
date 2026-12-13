@@ -2,11 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { 
   Plus, Camera, QrCode, X, Search, CheckCircle2, 
   BookOpen, Download, Edit3, Trash2, AlertCircle,
-  Users, Clock, FileText, Check, Ban, RefreshCw,
-  Book, UserCheck, ShieldCheck, ArrowUpRight, Eye,
-  BarChart3, UserPlus, Settings, Key, Save, Mail, User,
-  FileSpreadsheet, Shield, Bell, CheckSquare, Layers,
-  Upload
+  Users, Clock, Check, Ban, RefreshCw,
+  Book, UserCheck, ShieldCheck, ArrowUpRight,
+  BarChart3, UserPlus, Key, User,
+  FileSpreadsheet, Bell, Upload, CheckCircle, XCircle
 } from 'lucide-react';
 import { supabase } from '../supabase';
 import CameraScanner from './CameraScanner';
@@ -35,12 +34,25 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
     { id: 1, nama: 'Budi Santoso', instansi: 'SMA Negeri 1', tujuan: 'Membaca Buku', created_at: new Date().toISOString() },
     { id: 2, nama: 'Siti Rahma', instansi: 'Umum / Masyarakat', tujuan: 'Pinjam Buku', created_at: new Date(Date.now() - 3600000).toISOString() },
   ]);
+
+  // State Persetujuan & Daftar Akun Kontributor (Dikelola Penuh oleh Petugas Bidang)
+  const [pendaftarKontributor, setPendaftarKontributor] = useState([
+    { id: 1, nama: 'Gafar Tokalang, S.Sos', instansi: 'Jurnalis / Media', email: 'gafar@example.com', wa: '081234567890', alasan: 'Ingin menerbitkan e-book jurnalistik.' },
+    { id: 2, nama: 'Hanifah Mardhatillah, M.Kom', instansi: 'Universitas Negeri Gorontalo', email: 'hanifah@example.com', wa: '085344556677', alasan: 'Berbagi modul kuliah.' },
+  ]);
+
+  const [akunKontributorList, setAkunKontributorList] = useState([
+    { id: 1, username: 'kontributor_tere', nama: 'Tere Liye', instansi: 'Penulis Nasional', email: 'tere@example.com', wa: '089988776655', status: 'Aktif' },
+    { id: 2, username: 'kontributor_ramlan', nama: 'Dr. H. Ramlan Mahmud', instansi: 'Universitas Gorontalo', email: 'ramlan@ung.ac.id', wa: '081234567890', status: 'Aktif' },
+  ]);
+
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Tab State
   const [activeTabKatalog, setActiveTabKatalog] = useState<'buku-fisik' | 'ekspor-laporan'>('buku-fisik');
   const [activeTabSirkulasi, setActiveTabSirkulasi] = useState<'peminjaman-aktif' | 'buku-tamu'>('peminjaman-aktif');
+  const [activeTabKontributor, setActiveTabKontributor] = useState<'moderasi-ebook' | 'persetujuan-kontributor' | 'daftar-kontributor'>('moderasi-ebook');
 
   // Fetch Semua Data dari Supabase
   const fetchData = async () => {
@@ -118,6 +130,8 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
       setEditRak(data.lokasi_rak || '');
       setEditStok(data.stok || 1);
       setBookCoverUrl(data.cover_url || '');
+    } else if (type === 'peminjaman') {
+      setDurasiPinjam(3);
     }
     setIsModalOpen(true);
   };
@@ -353,6 +367,67 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
     showNotice('Berhasil Diunduh', `Sebanyak ${bukuList.length} data buku berhasil diekspor ke Excel (.xlsx).`, 'success');
   };
 
+  const handleExportLoansToExcel = () => {
+    if (peminjamanList.length === 0) {
+      showNotice('Data Kosong', 'Belum ada riwayat transaksi peminjaman untuk diunduh.', 'error');
+      return;
+    }
+
+    const exportRows = peminjamanList.map((p, index) => {
+      const matchedBook = bukuList.find((b) => b.id === p.buku_id || b.kode_barcode === p.kode_barcode);
+      const terlambat = isOverdue(p);
+      return {
+        No: index + 1,
+        'Nama Peminjam': p.nama_peminjam || '-',
+        'ID / NIS Anggota': p.id_anggota || '-',
+        'No. WhatsApp': p.no_wa || '-',
+        'Kode Barcode': p.kode_barcode || '-',
+        'Judul Buku': matchedBook?.judul || '-',
+        'Tanggal Pinjam': p.tanggal_pinjam
+          ? new Date(p.tanggal_pinjam).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })
+          : '-',
+        'Jatuh Tempo': p.tanggal_jatuh_tempo
+          ? new Date(p.tanggal_jatuh_tempo).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })
+          : '-',
+        'Status Peminjaman': terlambat ? `Jatuh Tempo (Terlambat ${getOverdueDays(p.tanggal_jatuh_tempo)} hari)` : (p.status || '-'),
+      };
+    });
+
+    const worksheet = XLSX.utils.json_to_sheet(exportRows);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Riwayat_Peminjaman');
+    XLSX.writeFile(workbook, `Riwayat_Peminjaman_Buku_${new Date().toISOString().slice(0, 10)}.xlsx`);
+
+    showNotice('Berhasil Diunduh', `Sebanyak ${peminjamanList.length} data riwayat peminjaman berhasil diekspor ke Excel (.xlsx).`, 'success');
+  };
+
+  const handleExportGuestsToExcel = () => {
+    if (bukuTamuList.length === 0) {
+      showNotice('Data Kosong', 'Belum ada riwayat kunjungan pengunjung untuk diunduh.', 'error');
+      return;
+    }
+
+    const exportRows = bukuTamuList.map((t, index) => ({
+      No: index + 1,
+      'Tanggal Kunjungan': t.created_at
+        ? new Date(t.created_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })
+        : '-',
+      'Waktu Kunjungan': t.created_at
+        ? `${new Date(t.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB`
+        : '-',
+      'Nama Pengunjung': t.nama || '-',
+      'Instansi / Kelas': t.instansi || 'Umum',
+      'Tujuan Kunjungan': t.tujuan || '-',
+    }));
+
+    const worksheet = XLSX.utils.json_to_sheet(exportRows);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Riwayat_Pengunjung');
+    XLSX.writeFile(workbook, `Riwayat_Pengunjung_Perpustakaan_${new Date().toISOString().slice(0, 10)}.xlsx`);
+
+    showNotice('Berhasil Diunduh', `Sebanyak ${bukuTamuList.length} data riwayat pengunjung berhasil diekspor ke Excel (.xlsx).`, 'success');
+  };
+
   const handleSearchInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
     setSearchBarcode(val);
@@ -375,7 +450,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
   };
 
   // ==========================================
-  // 3. HANDLER: SIRKULASI & PEMINJAMAN
+  // 3. HANDLER: SIRKULASI & PEMINJAMAN (MAKS 3 HARI + NOTIFIKASI JATUH TEMPO)
   // ==========================================
   const [showLoanScanner, setShowLoanScanner] = useState(false);
   const [scannedBook, setScannedBook] = useState<any>(null);
@@ -383,8 +458,62 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
   const [namaPeminjam, setNamaPeminjam] = useState('');
   const [idAnggota, setIdAnggota] = useState('');
   const [noWa, setNoWa] = useState('');
-  const [durasiPinjam, setDurasiPinjam] = useState(7);
+  const [durasiPinjam, setDurasiPinjam] = useState(3);
   const [isProcessingLoan, setIsProcessingLoan] = useState(false);
+
+  const isOverdue = (item: any) => {
+    if (item.status !== 'Dipinjam' || !item.tanggal_jatuh_tempo) return false;
+    return new Date() > new Date(item.tanggal_jatuh_tempo);
+  };
+
+  const getOverdueDays = (tanggalJatuhTempo: string) => {
+    const diffMs = Date.now() - new Date(tanggalJatuhTempo).getTime();
+    return Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+  };
+
+  const handleSendOverdueWhatsApp = (item: any) => {
+    if (!item.no_wa) {
+      showNotice('Nomor WA Kosong', 'Peminjam ini tidak mencantumkan nomor WhatsApp.', 'error');
+      return;
+    }
+    const cleanPhone = item.no_wa.replace(/[^0-9]/g, '').replace(/^0/, '62');
+    const tglTempo = new Date(item.tanggal_jatuh_tempo).toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    const telatHari = getOverdueDays(item.tanggal_jatuh_tempo);
+    const pesan = `Halo *${item.nama_peminjam}*, kami dari *Dinas Perpustakaan dan Kearsipan Kabupaten Bone Bolango* menginformasikan bahwa peminjaman buku dengan kode barcode *${item.kode_barcode}* telah melewati batas jatuh tempo pada *${tglTempo}* (terlambat ${telatHari} hari). Mohon segera melakukan pengembalian buku ke perpustakaan. Terima kasih.`;
+    window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(pesan)}`, '_blank');
+  };
+
+  const handleSimulateOverdue = async () => {
+    const activeLoan = peminjamanList.find((p) => p.status === 'Dipinjam' && !isOverdue(p));
+    if (!activeLoan) {
+      showNotice('Info Simulasi', 'Tidak ada peminjaman aktif baru yang bisa disimulasikan jatuh tempo.', 'error');
+      return;
+    }
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { error } = await supabase
+      .from('peminjaman')
+      .update({ tanggal_jatuh_tempo: yesterday })
+      .eq('id', activeLoan.id);
+
+    if (error) {
+      setPeminjamanList((prev) =>
+        prev.map((item) =>
+          item.id === activeLoan.id ? { ...item, tanggal_jatuh_tempo: yesterday } : item
+        )
+      );
+    } else {
+      await fetchData();
+    }
+    showNotice(
+      'Simulasi Jatuh Tempo Aktif',
+      `Peminjaman atas nama "${activeLoan.nama_peminjam}" disimulasikan melewati batas waktu sehingga notifikasi jatuh tempo muncul.`,
+      'success'
+    );
+  };
 
   const handleLookupBook = async (barcode: string) => {
     const code = barcode.trim().toUpperCase();
@@ -423,10 +552,12 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
       return;
     }
 
+    const validDurasi = Math.min(3, Math.max(1, Number(durasiPinjam) || 3));
+
     setIsProcessingLoan(true);
 
     const tglPinjam = new Date().toISOString();
-    const tglKembali = new Date(Date.now() + durasiPinjam * 24 * 60 * 60 * 1000).toISOString();
+    const tglKembali = new Date(Date.now() + validDurasi * 24 * 60 * 60 * 1000).toISOString();
 
     const { error: loanError } = await supabase.from('peminjaman').insert([
       {
@@ -453,11 +584,12 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
       .eq('id', scannedBook.id);
 
     setIsProcessingLoan(false);
-    showNotice('Transaksi Berhasil!', `Buku "${scannedBook.judul}" dipinjam oleh ${namaPeminjam}.`, 'success');
+    showNotice('Transaksi Berhasil!', `Buku "${scannedBook.judul}" dipinjam oleh ${namaPeminjam} selama ${validDurasi} hari.`, 'success');
     setSearchBarcode('');
     setNamaPeminjam('');
     setIdAnggota('');
     setNoWa('');
+    setDurasiPinjam(3);
     closeModal();
     fetchData();
   };
@@ -520,7 +652,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
   };
 
   // ==========================================
-  // 5. HANDLER: MODERASI E-BOOK
+  // 5. HANDLER: KONTRIBUTOR & MODERASI E-BOOK
   // ==========================================
   const handleUpdateEbookStatus = async (id: number, status: 'Disetujui' | 'Ditolak') => {
     const { error } = await supabase
@@ -531,9 +663,45 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
     if (error) {
       showNotice('Error', error.message, 'error');
     } else {
-      showNotice('Status Diperbarui', `E-Book telah diubah statusnya menjadi ${status}.`, 'success');
+      showNotice('Status Diperbarui', `Karya E-Book telah diubah statusnya menjadi ${status}.`, 'success');
       fetchData();
     }
+  };
+
+  const handleApproveKontributor = (item: any) => {
+    if (!confirm(`Setujui pendaftaran akun kontributor untuk "${item.nama}"?`)) return;
+
+    setPendaftarKontributor((prev) => prev.filter((p) => p.id !== item.id));
+    const cleanUser = item.nama.split(' ')[0].toLowerCase().replace(/[^a-z0-9]/g, '');
+    setAkunKontributorList((prev) => [
+      {
+        id: Date.now(),
+        username: `kontributor_${cleanUser}`,
+        nama: item.nama,
+        instansi: item.instansi,
+        email: item.email,
+        wa: item.wa,
+        status: 'Aktif',
+      },
+      ...prev,
+    ]);
+    showNotice(
+      'Akun Kontributor Disetujui',
+      `Akun kontributor untuk "${item.nama}" telah aktif dan siap mengajukan karya E-Book.`,
+      'success'
+    );
+  };
+
+  const handleRejectKontributor = (id: number, nama: string) => {
+    if (!confirm(`Tolak dan hapus pengajuan pendaftaran kontributor atas nama "${nama}"?`)) return;
+    setPendaftarKontributor((prev) => prev.filter((p) => p.id !== id));
+    showNotice('Pengajuan Ditolak', `Pengajuan pendaftaran atas nama "${nama}" telah ditolak.`, 'success');
+  };
+
+  const handleDeleteKontributor = (id: number, nama: string) => {
+    if (!confirm(`Nonaktifkan dan hapus akun kontributor "${nama}"?`)) return;
+    setAkunKontributorList((prev) => prev.filter((k) => k.id !== id));
+    showNotice('Akun Dihapus', `Akun kontributor "${nama}" telah dinonaktifkan.`, 'success');
   };
 
   // ==========================================
@@ -568,7 +736,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
   // ==========================================
   // 7. HANDLER: PENGATURAN AKUN
   // ==========================================
-  const [profileNama, setProfileNama] = useState('Petugas Pustakawan');
+  const [profileNama, setProfileNama] = useState(user?.name || 'Petugas Pustakawan');
   const [profileEmail, setProfileEmail] = useState('petugas@perpustakaan.go.id');
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -594,6 +762,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
   // Hitung Metrik Statistik
   const totalBukuFisik = bukuList.reduce((acc, curr) => acc + (curr.stok || 0), 0);
   const peminjamanAktifCount = peminjamanList.filter(p => p.status === 'Dipinjam').length;
+  const overdueLoans = peminjamanList.filter(p => isOverdue(p));
 
   return (
     <div className="p-6 max-w-7xl mx-auto font-sans min-h-screen">
@@ -606,7 +775,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="text-xl font-extrabold text-slate-900">Overview Dashboard Petugas</h2>
-              <p className="text-xs text-slate-500">Ringkasan real-time statistik, trafik pengunjung, & aktivitas operasional perpustakaan.</p>
+              <p className="text-xs text-slate-500">Ringkasan real-time statistik, trafik pengunjung, kontributor, & aktivitas operasional perpustakaan.</p>
             </div>
             <button onClick={fetchData} className="px-3 py-2 bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-sm hover:bg-slate-50 transition-all self-start cursor-pointer">
               <RefreshCw className="w-3.5 h-3.5" /> Refresh Data
@@ -632,7 +801,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                 <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Peminjaman Aktif</p>
                 <h3 className="text-2xl font-black text-slate-900 mt-1">{peminjamanAktifCount}</h3>
                 <span className="text-[11px] text-amber-600 font-bold flex items-center gap-1 mt-1">
-                  <Clock className="w-3 h-3" /> Dalam Masa Pinjam
+                  <Clock className="w-3 h-3" /> Maks. 3 Hari Pinjam
                 </span>
               </div>
               <div className="w-12 h-12 bg-blue-100 text-blue-700 rounded-2xl flex items-center justify-center">
@@ -642,10 +811,10 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
 
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
               <div>
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Total Kontributor</p>
-                <h3 className="text-2xl font-black text-slate-900 mt-1">{ebookList.length + 15}</h3>
+                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Kontributor & Antrean</p>
+                <h3 className="text-2xl font-black text-slate-900 mt-1">{akunKontributorList.length}</h3>
                 <span className="text-[11px] text-purple-600 font-bold flex items-center gap-1 mt-1">
-                  <UserPlus className="w-3 h-3" /> Penulis & Donatur
+                  <UserPlus className="w-3 h-3" /> {pendaftarKontributor.length} Menunggu Persetujuan
                 </span>
               </div>
               <div className="w-12 h-12 bg-purple-100 text-purple-700 rounded-2xl flex items-center justify-center">
@@ -666,6 +835,62 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               </div>
             </div>
           </div>
+
+          {/* BANNER NOTIFIKASI OTOMATIS PEMINJAMAN JATUH TEMPO */}
+          {overdueLoans.length > 0 && (
+            <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+              <div className="flex items-start sm:items-center gap-3">
+                <div className="w-10 h-10 bg-red-100 text-red-600 rounded-xl flex items-center justify-center shrink-0">
+                  <Bell className="w-5 h-5 animate-bounce" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-extrabold text-red-900">
+                    Peringatan Jatuh Tempo: {overdueLoans.length} Buku Melewati Batas Pinjam!
+                  </h4>
+                  <p className="text-[11px] text-red-700 mt-0.5">
+                    Peminjam: {overdueLoans.map(o => `${o.nama_peminjam} (${o.kode_barcode})`).join(', ')}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  setCurrentMenu('sirkulasi');
+                  setActiveTabSirkulasi('peminjaman-aktif');
+                }}
+                className="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl transition-all shrink-0 cursor-pointer"
+              >
+                Tindak Lanjuti Sekarang →
+              </button>
+            </div>
+          )}
+
+          {/* BANNER ANTREAN PENDAFTAR KONTRIBUTOR */}
+          {pendaftarKontributor.length > 0 && (
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+              <div className="flex items-start sm:items-center gap-3">
+                <div className="w-10 h-10 bg-amber-100 text-amber-700 rounded-xl flex items-center justify-center shrink-0">
+                  <UserPlus className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-extrabold text-amber-950">
+                    {pendaftarKontributor.length} Pendaftar Akun Kontributor Menunggu Verifikasi Bidang
+                  </h4>
+                  <p className="text-[11px] text-amber-800 mt-0.5">
+                    Calon Kontributor: {pendaftarKontributor.map(p => p.nama).join(', ')}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  setCurrentMenu('moderasi');
+                  setActiveTabKontributor('persetujuan-kontributor');
+                }}
+                className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold rounded-xl transition-all shrink-0 cursor-pointer"
+              >
+                Verifikasi Kontributor →
+              </button>
+            </div>
+          )}
 
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
             <div className="flex items-center justify-between mb-4">
@@ -725,19 +950,26 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                 </button>
               </div>
               <div className="divide-y divide-slate-100">
-                {peminjamanList.slice(0, 4).map((item) => (
-                  <div key={item.id} className="p-4 flex items-center justify-between hover:bg-slate-50 transition-colors">
-                    <div>
-                      <p className="font-bold text-slate-900 text-xs">{item.nama_peminjam} <span className="text-[10px] text-slate-400 font-mono">({item.id_anggota || 'Anggota'})</span></p>
-                      <p className="text-[11px] text-slate-500 font-mono mt-0.5">Barcode: {item.kode_barcode}</p>
+                {peminjamanList.slice(0, 4).map((item) => {
+                  const terlambat = isOverdue(item);
+                  return (
+                    <div key={item.id} className="p-4 flex items-center justify-between hover:bg-slate-50 transition-colors">
+                      <div>
+                        <p className="font-bold text-slate-900 text-xs">{item.nama_peminjam} <span className="text-[10px] text-slate-400 font-mono">({item.id_anggota || 'Anggota'})</span></p>
+                        <p className="text-[11px] text-slate-500 font-mono mt-0.5">Barcode: {item.kode_barcode}</p>
+                      </div>
+                      <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                        terlambat
+                          ? 'bg-red-100 text-red-700 border border-red-200'
+                          : item.status === 'Dipinjam'
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-emerald-100 text-emerald-800'
+                      }`}>
+                        {terlambat ? 'Jatuh Tempo' : item.status}
+                      </span>
                     </div>
-                    <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
-                      item.status === 'Dipinjam' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
-                    }`}>
-                      {item.status}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
                 {peminjamanList.length === 0 && (
                   <p className="p-6 text-center text-xs text-slate-400">Belum ada transaksi peminjaman.</p>
                 )}
@@ -780,15 +1012,38 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
           <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div>
               <h3 className="font-bold text-slate-900 text-base">Sirkulasi & Buku Tamu Digital</h3>
-              <p className="text-xs text-slate-500 mt-1">Lakukan pemindaian barcode buku sirkulasi dan catat daftar presensi kunjungan anggota.</p>
+              <p className="text-xs text-slate-500 mt-1">Lakukan pemindaian barcode buku sirkulasi (batas maksimal 3 hari) dan pantau notifikasi jatuh tempo.</p>
             </div>
-            <button 
-              onClick={() => openModal('peminjaman')}
-              className="bg-amber-500 hover:bg-amber-600 text-slate-950 px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-2 shadow-sm transition-all cursor-pointer whitespace-nowrap"
-            >
-              <QrCode className="w-4 h-4" /> Transaksi Peminjaman Baru
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {peminjamanList.some((p) => p.status === 'Dipinjam' && !isOverdue(p)) && (
+                <button
+                  type="button"
+                  onClick={handleSimulateOverdue}
+                  className="bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                  title="Simulasikan salah satu peminjaman aktif melewati jatuh tempo untuk pengujian notifikasi"
+                >
+                  <Bell className="w-3.5 h-3.5" /> Uji Jatuh Tempo
+                </button>
+              )}
+              <button 
+                onClick={() => openModal('peminjaman')}
+                className="bg-amber-500 hover:bg-amber-600 text-slate-950 px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-2 shadow-sm transition-all cursor-pointer whitespace-nowrap"
+              >
+                <QrCode className="w-4 h-4" /> Transaksi Peminjaman Baru
+              </button>
+            </div>
           </div>
+
+          {overdueLoans.length > 0 && (
+            <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+                <p className="text-xs font-bold text-red-900">
+                  Terdapat <span className="underline">{overdueLoans.length} transaksi peminjaman</span> yang sudah melewati batas jatuh tempo (maks. 3 hari). Klik tombol <strong>Notif WA</strong> untuk mengirim pengingat ke peminjam.
+                </p>
+              </div>
+            </div>
+          )}
 
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="flex border-b border-slate-200 bg-slate-50 px-6">
@@ -797,6 +1052,11 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                 className={`py-3 px-4 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${activeTabSirkulasi === 'peminjaman-aktif' ? 'border-amber-500 text-amber-700 bg-white' : 'border-transparent text-slate-500'}`}
               >
                 <Clock className="w-4 h-4" /> Daftar Peminjaman Aktif
+                {overdueLoans.length > 0 && (
+                  <span className="bg-red-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-full">
+                    {overdueLoans.length}
+                  </span>
+                )}
               </button>
               <button 
                 onClick={() => setActiveTabSirkulasi('buku-tamu')} 
@@ -808,7 +1068,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
 
             {activeTabSirkulasi === 'peminjaman-aktif' && (
               <div>
-                <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+                <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="relative w-full sm:w-80">
                     <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
                     <input 
@@ -819,9 +1079,19 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                       className="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-4 py-2 text-xs focus:outline-none focus:border-amber-500" 
                     />
                   </div>
-                  <button onClick={fetchData} className="p-2 text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100">
-                    <RefreshCw className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-2 self-end sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={handleExportLoansToExcel}
+                      className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                      title="Download seluruh daftar riwayat peminjaman dalam format Excel"
+                    >
+                      <Download className="w-3.5 h-3.5 text-emerald-600" /> Download Riwayat Peminjaman (.XLSX)
+                    </button>
+                    <button onClick={fetchData} className="p-2 text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 cursor-pointer" title="Refresh Data">
+                      <RefreshCw className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="overflow-x-auto">
@@ -833,50 +1103,76 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                         <th className="p-4">Tanggal Pinjam</th>
                         <th className="p-4">Jatuh Tempo</th>
                         <th className="p-4">Status</th>
-                        <th className="p-4 text-center">Aksi Pengembalian</th>
+                        <th className="p-4 text-center">Aksi & Notifikasi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {peminjamanList
                         .filter(p => p.nama_peminjam?.toLowerCase().includes(searchQuery.toLowerCase()))
-                        .map((item) => (
-                          <tr key={item.id} className="hover:bg-slate-50">
-                            <td className="p-4">
-                              <p className="font-bold text-slate-900">{item.nama_peminjam}</p>
-                              <p className="text-[11px] text-slate-500">ID: {item.id_anggota || '-'} | WA: {item.no_wa || '-'}</p>
-                            </td>
-                            <td className="p-4">
-                              <span className="font-mono font-bold text-amber-900 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
-                                {item.kode_barcode}
-                              </span>
-                            </td>
-                            <td className="p-4 text-slate-600">
-                              {new Date(item.tanggal_pinjam).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
-                            </td>
-                            <td className="p-4 text-slate-600 font-bold">
-                              {new Date(item.tanggal_jatuh_tempo).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
-                            </td>
-                            <td className="p-4">
-                              <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full ${
-                                item.status === 'Dipinjam' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
-                              }`}>
-                                {item.status}
-                              </span>
-                            </td>
-                            <td className="p-4 text-center">
-                              {item.status === 'Dipinjam' ? (
-                                <button 
-                                  onClick={() => handleReturnBook(item.id, item.buku_id)}
-                                  className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-[11px] rounded-lg transition-all shadow-sm cursor-pointer"
-                                >
-                                  Proses Pengembalian
-                                </button>
-                              ) : (
-                                <span className="text-[11px] text-slate-400 font-medium">Selesai</span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
+                        .map((item) => {
+                          const terlambat = isOverdue(item);
+                          return (
+                            <tr key={item.id} className={terlambat ? 'bg-red-50/70 hover:bg-red-50' : 'hover:bg-slate-50'}>
+                              <td className="p-4">
+                                <p className="font-bold text-slate-900">{item.nama_peminjam}</p>
+                                <p className="text-[11px] text-slate-500">ID: {item.id_anggota || '-'} | WA: {item.no_wa || '-'}</p>
+                              </td>
+                              <td className="p-4">
+                                <span className="font-mono font-bold text-amber-900 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+                                  {item.kode_barcode}
+                                </span>
+                              </td>
+                              <td className="p-4 text-slate-600">
+                                {new Date(item.tanggal_pinjam).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                              </td>
+                              <td className={`p-4 font-bold ${terlambat ? 'text-red-600' : 'text-slate-600'}`}>
+                                {new Date(item.tanggal_jatuh_tempo).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                {terlambat && (
+                                  <span className="block text-[10px] font-extrabold text-red-600 mt-0.5">
+                                    Terlambat {getOverdueDays(item.tanggal_jatuh_tempo)} hari
+                                  </span>
+                                )}
+                              </td>
+                              <td className="p-4">
+                                {terlambat ? (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-red-100 text-red-700 border border-red-200">
+                                    <AlertCircle className="w-3 h-3" /> Jatuh Tempo
+                                  </span>
+                                ) : (
+                                  <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full ${
+                                    item.status === 'Dipinjam' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
+                                  }`}>
+                                    {item.status}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="p-4 text-center">
+                                {item.status === 'Dipinjam' ? (
+                                  <div className="flex items-center justify-center gap-1.5">
+                                    {terlambat && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSendOverdueWhatsApp(item)}
+                                        title="Kirim Notifikasi Jatuh Tempo via WhatsApp"
+                                        className="px-2.5 py-1.5 bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] rounded-lg transition-all shadow-sm cursor-pointer flex items-center gap-1"
+                                      >
+                                        <Bell className="w-3 h-3" /> Notif WA
+                                      </button>
+                                    )}
+                                    <button 
+                                      onClick={() => handleReturnBook(item.id, item.buku_id)}
+                                      className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-[11px] rounded-lg transition-all shadow-sm cursor-pointer"
+                                    >
+                                      Kembalikan
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span className="text-[11px] text-slate-400 font-medium">Selesai</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       {peminjamanList.length === 0 && (
                         <tr>
                           <td colSpan={6} className="p-8 text-center text-slate-400">
@@ -932,12 +1228,22 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                 </div>
 
                 <div>
-                  <h4 className="font-bold text-slate-800 text-xs mb-3">Log Riwayat Kunjungan Pengunjung Hari Ini</h4>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                    <h4 className="font-bold text-slate-800 text-xs">Log Riwayat Kunjungan Pengunjung ({bukuTamuList.length} Kunjungan)</h4>
+                    <button
+                      type="button"
+                      onClick={handleExportGuestsToExcel}
+                      className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer self-start sm:self-auto"
+                      title="Download seluruh daftar riwayat pengunjung dalam format Excel"
+                    >
+                      <Download className="w-3.5 h-3.5 text-emerald-600" /> Download Riwayat Pengunjung (.XLSX)
+                    </button>
+                  </div>
                   <div className="overflow-x-auto border border-slate-100 rounded-xl">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-50 text-slate-600 border-b border-slate-100">
                         <tr>
-                          <th className="p-3">Waktu Kunjungan</th>
+                          <th className="p-3">Tanggal & Waktu</th>
                           <th className="p-3">Nama Pengunjung</th>
                           <th className="p-3">Instansi / Kelas</th>
                           <th className="p-3">Tujuan Kunjungan</th>
@@ -947,7 +1253,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                         {bukuTamuList.map((tamu) => (
                           <tr key={tamu.id} className="hover:bg-slate-50">
                             <td className="p-3 text-slate-500 font-mono">
-                              {new Date(tamu.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB
+                              {new Date(tamu.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })} • {new Date(tamu.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB
                             </td>
                             <td className="p-3 font-bold text-slate-900">{tamu.nama}</td>
                             <td className="p-3 text-slate-600">{tamu.instansi || 'Umum'}</td>
@@ -969,80 +1275,222 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
       )}
 
       {/* ================================================================= */}
-      {/* 3. VIEW: MODERASI E-BOOK                                         */}
+      {/* 3. VIEW: KONTRIBUTOR & MODERASI E-BOOK (WEWENANG PENUH PETUGAS)    */}
       {/* ================================================================= */}
       {currentMenu === 'moderasi' && (
         <div className="space-y-6 animate-fade-in">
           <div>
-            <h2 className="text-xl font-extrabold text-slate-900">Moderasi E-Book Masuk</h2>
-            <p className="text-xs text-slate-500">Verifikasi dan beri persetujuan unggahan E-Book dari pemustaka sebelum dipublikasikan.</p>
+            <h2 className="text-xl font-extrabold text-slate-900">Manajemen Kontributor & Moderasi E-Book</h2>
+            <p className="text-xs text-slate-500">Seluruh urusan pendaftaran akun kontributor serta verifikasi pengajuan karya E-Book ditangani langsung oleh Petugas Bidang.</p>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-600">Daftar Pengajuan E-Book Digital</span>
-              <button onClick={fetchData} className="p-2 text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100">
-                <RefreshCw className="w-4 h-4" />
+            <div className="flex flex-wrap border-b border-slate-200 bg-slate-50 px-6">
+              <button
+                onClick={() => setActiveTabKontributor('moderasi-ebook')}
+                className={`py-3 px-4 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+                  activeTabKontributor === 'moderasi-ebook' ? 'border-amber-500 text-amber-700 bg-white' : 'border-transparent text-slate-500'
+                }`}
+              >
+                <BookOpen className="w-4 h-4" /> Pengajuan Karya E-Book ({ebookList.length})
+              </button>
+              <button
+                onClick={() => setActiveTabKontributor('persetujuan-kontributor')}
+                className={`py-3 px-4 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+                  activeTabKontributor === 'persetujuan-kontributor' ? 'border-amber-500 text-amber-700 bg-white' : 'border-transparent text-slate-500'
+                }`}
+              >
+                <UserCheck className="w-4 h-4" /> Persetujuan Pendaftar Kontributor
+                {pendaftarKontributor.length > 0 && (
+                  <span className="bg-amber-500 text-slate-950 text-[10px] font-extrabold px-1.5 py-0.5 rounded-full">
+                    {pendaftarKontributor.length}
+                  </span>
+                )}
+              </button>
+              <button
+                onClick={() => setActiveTabKontributor('daftar-kontributor')}
+                className={`py-3 px-4 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+                  activeTabKontributor === 'daftar-kontributor' ? 'border-amber-500 text-amber-700 bg-white' : 'border-transparent text-slate-500'
+                }`}
+              >
+                <Users className="w-4 h-4" /> Akun Kontributor Aktif ({akunKontributorList.length})
               </button>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-600 border-b border-slate-100">
-                  <tr>
-                    <th className="p-4">Judul E-Book</th>
-                    <th className="p-4">Pengunggah</th>
-                    <th className="p-4">Kategori</th>
-                    <th className="p-4">Status</th>
-                    <th className="p-4 text-center">Keputusan Moderasi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {ebookList.map((ebook) => (
-                    <tr key={ebook.id} className="hover:bg-slate-50">
-                      <td className="p-4 font-bold text-slate-900">{ebook.judul}</td>
-                      <td className="p-4 text-slate-600">{ebook.pengunggah || 'Anggota Perpustakaan'}</td>
-                      <td className="p-4">
-                        <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md text-[10px] font-bold">
-                          {ebook.kategori || 'Umum'}
-                        </span>
-                      </td>
-                      <td className="p-4">
-                        <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full ${
-                          ebook.status === 'Disetujui' ? 'bg-emerald-100 text-emerald-800' : 
-                          ebook.status === 'Ditolak' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'
-                        }`}>
-                          {ebook.status || 'Pending'}
-                        </span>
-                      </td>
-                      <td className="p-4 text-center">
-                        <div className="flex justify-center gap-2">
-                          <button 
-                            onClick={() => handleUpdateEbookStatus(ebook.id, 'Disetujui')}
-                            className="px-3 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold rounded-lg flex items-center gap-1 transition-all cursor-pointer"
-                          >
-                            <Check className="w-3.5 h-3.5" /> Setujui
-                          </button>
-                          <button 
-                            onClick={() => handleUpdateEbookStatus(ebook.id, 'Ditolak')}
-                            className="px-3 py-1 bg-red-50 text-red-700 hover:bg-red-100 font-bold rounded-lg flex items-center gap-1 transition-all cursor-pointer"
-                          >
-                            <Ban className="w-3.5 h-3.5" /> Tolak
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {ebookList.length === 0 && (
+            {/* TAB 1: MODERASI KARYA E-BOOK */}
+            {activeTabKontributor === 'moderasi-ebook' && (
+              <div>
+                <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-600">Daftar Pengajuan Naskah E-Book dari Kontributor</span>
+                  <button onClick={fetchData} className="p-2 text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 cursor-pointer">
+                    <RefreshCw className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-600 border-b border-slate-100">
+                      <tr>
+                        <th className="p-4">Judul E-Book</th>
+                        <th className="p-4">Pengunggah / Kontributor</th>
+                        <th className="p-4">Kategori</th>
+                        <th className="p-4">Status</th>
+                        <th className="p-4 text-center">Keputusan Moderasi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {ebookList.map((ebook) => (
+                        <tr key={ebook.id} className="hover:bg-slate-50">
+                          <td className="p-4 font-bold text-slate-900">{ebook.judul}</td>
+                          <td className="p-4 text-slate-600">{ebook.pengunggah || 'Anggota Kontributor'}</td>
+                          <td className="p-4">
+                            <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md text-[10px] font-bold">
+                              {ebook.kategori || 'Umum'}
+                            </span>
+                          </td>
+                          <td className="p-4">
+                            <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full ${
+                              ebook.status === 'Disetujui' ? 'bg-emerald-100 text-emerald-800' : 
+                              ebook.status === 'Ditolak' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {ebook.status || 'Pending'}
+                            </span>
+                          </td>
+                          <td className="p-4 text-center">
+                            <div className="flex justify-center gap-2">
+                              <button 
+                                onClick={() => handleUpdateEbookStatus(ebook.id, 'Disetujui')}
+                                className="px-3 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold rounded-lg flex items-center gap-1 transition-all cursor-pointer"
+                              >
+                                <Check className="w-3.5 h-3.5" /> Setujui
+                              </button>
+                              <button 
+                                onClick={() => handleUpdateEbookStatus(ebook.id, 'Ditolak')}
+                                className="px-3 py-1 bg-red-50 text-red-700 hover:bg-red-100 font-bold rounded-lg flex items-center gap-1 transition-all cursor-pointer"
+                              >
+                                <Ban className="w-3.5 h-3.5" /> Tolak
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                      {ebookList.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="p-8 text-center text-slate-400">
+                            Belum ada pengajuan E-Book yang memerlukan moderasi saat ini.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: PERSETUJUAN PENDAFTAR KONTRIBUTOR */}
+            {activeTabKontributor === 'persetujuan-kontributor' && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-100">
                     <tr>
-                      <td colSpan={5} className="p-8 text-center text-slate-400">
-                        Belum ada pengajuan E-Book yang memerlukan moderasi saat ini.
-                      </td>
+                      <th className="p-4">Nama & Gelar</th>
+                      <th className="p-4">Instansi / Bidang</th>
+                      <th className="p-4">Kontak</th>
+                      <th className="p-4">Alasan Pengajuan</th>
+                      <th className="p-4 text-center">Aksi Verifikasi</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {pendaftarKontributor.map((item) => (
+                      <tr key={item.id} className="hover:bg-slate-50">
+                        <td className="p-4 font-bold text-slate-900">{item.nama}</td>
+                        <td className="p-4 text-slate-600">{item.instansi}</td>
+                        <td className="p-4">
+                          <div className="font-medium text-slate-800">{item.email}</div>
+                          <div className="text-[11px] text-slate-400">WA: {item.wa}</div>
+                        </td>
+                        <td className="p-4 max-w-xs text-slate-600">{item.alasan}</td>
+                        <td className="p-4 text-center">
+                          <div className="flex justify-center gap-2">
+                            <button
+                              onClick={() => handleApproveKontributor(item)}
+                              className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold rounded-lg flex items-center gap-1 shadow-sm cursor-pointer"
+                            >
+                              <CheckCircle className="w-3.5 h-3.5" /> Setujui & Buat Akun
+                            </button>
+                            <button
+                              onClick={() => handleRejectKontributor(item.id, item.nama)}
+                              className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+                            >
+                              <XCircle className="w-3.5 h-3.5" /> Tolak
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {pendaftarKontributor.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="p-8 text-center text-slate-400">
+                          Semua pendaftaran akun kontributor sudah diproses.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* TAB 3: DAFTAR AKUN KONTRIBUTOR AKTIF */}
+            {activeTabKontributor === 'daftar-kontributor' && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-100">
+                    <tr>
+                      <th className="p-4">Username</th>
+                      <th className="p-4">Nama Kontributor</th>
+                      <th className="p-4">Instansi</th>
+                      <th className="p-4">Kontak</th>
+                      <th className="p-4">Status</th>
+                      <th className="p-4 text-center">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {akunKontributorList.map((k) => (
+                      <tr key={k.id} className="hover:bg-slate-50">
+                        <td className="p-4 font-mono font-bold text-slate-900">{k.username}</td>
+                        <td className="p-4 font-bold text-slate-800">{k.nama}</td>
+                        <td className="p-4 text-slate-600">{k.instansi || '-'}</td>
+                        <td className="p-4">
+                          <div>{k.email}</div>
+                          <div className="text-[11px] text-slate-400">WA: {k.wa}</div>
+                        </td>
+                        <td className="p-4">
+                          <span className="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-extrabold">
+                            {k.status}
+                          </span>
+                        </td>
+                        <td className="p-4 text-center">
+                          <button
+                            onClick={() => handleDeleteKontributor(k.id, k.nama)}
+                            className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer"
+                            title="Nonaktifkan Akun Kontributor"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {akunKontributorList.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="p-8 text-center text-slate-400">
+                          Belum ada akun kontributor aktif.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1197,28 +1645,35 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
             )}
 
             {activeTabKatalog === 'ekspor-laporan' && (
-              <div className="p-8 space-y-6 max-w-2xl mx-auto text-center">
+              <div className="p-8 space-y-6 max-w-3xl mx-auto text-center">
                 <div className="w-16 h-16 bg-amber-100 text-amber-700 rounded-3xl flex items-center justify-center mx-auto">
                   <FileSpreadsheet className="w-8 h-8" />
                 </div>
                 <div>
                   <h4 className="font-extrabold text-slate-900 text-base">Pusat Ekspor Laporan Perpustakaan</h4>
-                  <p className="text-xs text-slate-500 mt-1">Unduh rekapitulasi data lengkap katalog dan sirkulasi peminjaman bulanan dalam format file Excel.</p>
+                  <p className="text-xs text-slate-500 mt-1">Unduh rekapitulasi lengkap data katalog buku, riwayat peminjaman, maupun riwayat pengunjung dalam format Excel (.XLSX).</p>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <button 
                     onClick={handleExportBooksToExcel}
                     className="p-4 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl flex flex-col items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
                   >
                     <Download className="w-5 h-5 text-amber-400" />
-                    <span className="font-bold text-xs">Unduh Laporan Katalog (.XLSX)</span>
+                    <span className="font-bold text-xs">Laporan Katalog Buku (.XLSX)</span>
                   </button>
                   <button 
-                    onClick={() => handleExportCSV('peminjaman')}
+                    onClick={handleExportLoansToExcel}
                     className="p-4 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-2xl flex flex-col items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
                   >
                     <Download className="w-5 h-5" />
-                    <span className="font-black text-xs">Unduh Laporan Sirkulasi (.CSV)</span>
+                    <span className="font-black text-xs">Riwayat Peminjaman (.XLSX)</span>
+                  </button>
+                  <button 
+                    onClick={handleExportGuestsToExcel}
+                    className="p-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl flex flex-col items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+                  >
+                    <Download className="w-5 h-5" />
+                    <span className="font-bold text-xs">Riwayat Pengunjung (.XLSX)</span>
                   </button>
                 </div>
               </div>
@@ -1240,12 +1695,12 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm text-center flex flex-col items-center justify-center">
               <div className="w-20 h-20 bg-slate-900 text-amber-400 rounded-full flex items-center justify-center font-black text-2xl mb-3 shadow-md">
-                P
+                {profileNama.charAt(0)}
               </div>
               <h3 className="font-black text-slate-900 text-base">{profileNama}</h3>
               <p className="text-xs text-slate-500 mt-0.5">{profileEmail}</p>
               <span className="mt-3 px-3 py-1 bg-amber-100 text-amber-900 rounded-full text-[10px] font-extrabold uppercase tracking-wider">
-                Petugas Pustakawan
+                Petugas Bidang Perpustakaan
               </span>
             </div>
 
@@ -1723,7 +2178,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
       )}
 
       {/* ================================================================= */}
-      {/* MODAL 4: TRANSAKSI PEMINJAMAN (SIRKULASI + LIVE SEARCH)          */}
+      {/* MODAL 4: TRANSAKSI PEMINJAMAN (MAKSIMAL 3 HARI)                  */}
       {/* ================================================================= */}
       {isModalOpen && modalType === 'peminjaman' && (
         <div className="fixed inset-0 bg-slate-900/60 z-[100] flex items-center justify-center p-4 backdrop-blur-sm overflow-y-auto">
@@ -1866,15 +2321,17 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Durasi Peminjaman</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Durasi Peminjaman <span className="text-amber-700 font-normal">(Maksimal 3 Hari)</span>
+                </label>
                 <select 
                   value={durasiPinjam}
                   onChange={(e) => setDurasiPinjam(Number(e.target.value))}
-                  className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold outline-none"
+                  className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold outline-none focus:border-amber-500"
                 >
-                  <option value={7}>7 Hari (1 Minggu)</option>
-                  <option value={14}>14 Hari (2 Minggu)</option>
-                  <option value={30}>30 Hari (1 Bulan)</option>
+                  <option value={1}>1 Hari</option>
+                  <option value={2}>2 Hari</option>
+                  <option value={3}>3 Hari (Maksimal)</option>
                 </select>
               </div>
 

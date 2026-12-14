@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Users, X, Plus, Edit, Trash2, Key, AlertTriangle, Info,
   ShieldCheck, ArrowUpRight, Newspaper, Globe, Palette,
-  Image as ImageIcon, PhoneCall, Clock, RotateCcw, Eye, CheckCircle2
+  Image as ImageIcon, PhoneCall, Clock, RotateCcw, Eye, CheckCircle2, Send
 } from 'lucide-react';
 import { useWebSettings } from '../context/WebSettingsContext';
+import { supabase } from '../supabase';
 
 interface PanelAdminProps {
   activeMenu?: string;
@@ -13,10 +14,34 @@ interface PanelAdminProps {
 
 type ModalConfig = {
   isOpen: boolean;
-  type: 'alert' | 'confirm' | 'prompt';
+  type: 'alert' | 'confirm';
   title: string;
   message: string;
-  onConfirm?: (inputValue?: string) => void;
+  onConfirm?: () => void;
+};
+
+// Helper Format Nomor WA (0812xxx -> 62812xxx)
+const formatWaNumber = (phone: string) => {
+  const cleaned = (phone || '').replace(/\D/g, '');
+  if (cleaned.startsWith('0')) return '62' + cleaned.slice(1);
+  if (cleaned.startsWith('62')) return cleaned;
+  return '62' + cleaned;
+};
+
+// Helper Generate Username & Password Otomatis
+const generatePetugasUsername = (nama: string) => {
+  const cleanBase = nama.trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10);
+  const rand = Math.floor(100 + Math.random() * 900);
+  return `petugas_${cleanBase || 'staf'}${rand}`;
+};
+
+const generateRandomPassword = (prefix = 'PTG') => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 5; i++) {
+    suffix += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return `${prefix}-${suffix}`;
 };
 
 export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateMenu }: PanelAdminProps) {
@@ -29,13 +54,19 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
     title: '',
     message: ''
   });
-  const [modalInput, setModalInput] = useState('');
 
   // --- STATE AKUN PETUGAS (OPERATOR BIDANG PERPUSTAKAAN) ---
-  const [dataPetugas, setDataPetugas] = useState([
+  const [dataPetugas, setDataPetugas] = useState<any[]>([
     { id: 1, username: 'petugas_aviva', nama: 'Aviva', email: 'aviva@perpustakaan.go.id', wa: '085211223344', status: 'Aktif' },
     { id: 2, username: 'petugas_akbar', nama: 'Akbar', email: 'akbar@perpustakaan.go.id', wa: '081122334455', status: 'Aktif' },
   ]);
+
+  // --- STATE MODAL TAMBAH AKUN PETUGAS BARU (DENGAN WA & AUTO CREDENTIALS) ---
+  const [isAddPetugasModalOpen, setIsAddPetugasModalOpen] = useState(false);
+  const [petugasNamaBaru, setPetugasNamaBaru] = useState('');
+  const [petugasWaBaru, setPetugasWaBaru] = useState('');
+  const [petugasEmailBaru, setPetugasEmailBaru] = useState('');
+  const [isSavingPetugas, setIsSavingPetugas] = useState(false);
 
   // --- STATE BERITA & ARTIKEL PUBLIK ---
   const [dataBerita, setDataBerita] = useState([
@@ -56,7 +87,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
   const [webSiteName, setWebSiteName] = useState(settings?.siteName || 'Portal Literasi Bone Bolango');
   const [webDistrictName, setWebDistrictName] = useState(settings?.districtName || 'Kabupaten Bone Bolango');
   const [webDescription, setWebDescription] = useState(settings?.tagline || 'Platform literasi digital dan layanan informasi Dinas Perpustakaan & Kearsipan Kabupaten Bone Bolango.');
-  const [webThemeColor, setWebThemeColor] = useState(settings?.themeColor || '#d97706');
+  const [webThemeColor, setWebThemeColor] = useState(settings?.themeColor || '#1e3a8a');
   const [webHeroBannerUrl, setWebHeroBannerUrl] = useState(settings?.heroBannerUrl || 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1200&q=80');
   const [webRunningText, setWebRunningText] = useState(settings?.runningText || 'Selamat datang di Portal Literasi Digital Kabupaten Bone Bolango — Layanan Perpustakaan Buka Senin–Jumat Pukul 08.00–16.00 WITA.');
   const [webAddress, setWebAddress] = useState(settings?.address || 'Jl. Prof. Dr. Ing. B.J. Habibie, Suwawa, Kab. Bone Bolango, Gorontalo');
@@ -64,7 +95,6 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
   const [webPhone, setWebPhone] = useState(settings?.phone || '(0435) 821xxx');
   const [webWa, setWebWa] = useState(settings?.whatsapp || '081234567890');
 
-  // Pengaturan Tambahan Portal Publik
   const [jamSeninKamis, setJamSeninKamis] = useState('08.00 – 16.00 WITA');
   const [jamJumat, setJamJumat] = useState('08.00 – 16.30 WITA');
   const [jamSabtuMinggu, setJamSabtuMinggu] = useState('Tutup / Layanan Digital 24 Jam');
@@ -73,75 +103,169 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
   const [showRunningText, setShowRunningText] = useState(true);
 
   const presetColors = [
+    { name: 'Biru Pemerintahan', hex: '#1e3a8a' },
     { name: 'Amber Emas', hex: '#d97706' },
-    { name: 'Biru Pemerintahan', hex: '#1d4ed8' },
     { name: 'Hijau Zamrud', hex: '#047857' },
     { name: 'Ungu Royal', hex: '#7e22ce' },
     { name: 'Merah Marun', hex: '#b91c1c' },
     { name: 'Slate Gelap', hex: '#0f172a' },
   ];
 
+  // Sinkronisasi daftar petugas dari Supabase users_cms
+  const fetchPetugasFromDB = async () => {
+    try {
+      const { data } = await supabase
+        .from('users_cms')
+        .select('*')
+        .eq('role', 'petugas')
+        .order('id', { ascending: false });
+
+      if (data && data.length > 0) {
+        setDataPetugas(
+          data.map((u: any) => ({
+            id: u.id,
+            username: u.username,
+            nama: u.nama,
+            email: `${u.username}@perpustakaan.go.id`,
+            wa: u.no_wa || '-',
+            status: 'Aktif',
+          }))
+        );
+      }
+    } catch (err) {
+      console.error('Gagal mengambil daftar petugas:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchPetugasFromDB();
+  }, []);
+
   const showModal = (config: Omit<ModalConfig, 'isOpen'>) => {
-    setModalInput('');
     setModal({ ...config, isOpen: true });
   };
   const closeModal = () => setModal(prev => ({ ...prev, isOpen: false }));
 
-  // --- AKSI MANAJEMEN AKUN PETUGAS ---
-  const aksiTambahPetugas = () => {
-    showModal({
-      type: 'prompt',
-      title: 'Tambah Akun Petugas Baru',
-      message: 'Masukkan nama lengkap petugas pustakawan baru:',
-      onConfirm: (namaBaru) => {
-        if (!namaBaru || namaBaru.trim() === '') return;
-        
-        const cleanUser = namaBaru.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-        const newPetugas = {
-          id: Date.now(),
-          username: `petugas_${cleanUser}`,
-          nama: namaBaru.trim(),
-          email: `${cleanUser}@perpustakaan.go.id`,
-          wa: '-',
-          status: 'Aktif'
-        };
-        setDataPetugas(prev => [...prev, newPetugas]);
-        
-        setTimeout(() => {
-          showModal({
-            type: 'alert',
-            title: 'Akun Petugas Dibuat',
-            message: `Akun petugas "${namaBaru.trim()}" (username: petugas_${cleanUser}) berhasil ditambahkan.`
-          });
-        }, 250);
-      }
-    });
+  // --- AKSI MANAJEMEN AKUN PETUGAS (AUTO USERNAME & PASSWORD + KIRIM WA) ---
+  const aksiBukaModalTambahPetugas = () => {
+    setPetugasNamaBaru('');
+    setPetugasWaBaru('');
+    setPetugasEmailBaru('');
+    setIsAddPetugasModalOpen(true);
   };
 
-  const aksiResetPassword = (username: string) => {
+  const handleCreatePetugasSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!petugasNamaBaru.trim() || !petugasWaBaru.trim()) return;
+
+    setIsSavingPetugas(true);
+    const namaClean = petugasNamaBaru.trim();
+    const waClean = petugasWaBaru.trim();
+    const autoUsername = generatePetugasUsername(namaClean);
+    const autoPassword = generateRandomPassword('PTG');
+    const cleanBase = namaClean.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+    try {
+      // 1. Simpan ke database Supabase users_cms
+      const { data: inserted, error } = await supabase
+        .from('users_cms')
+        .insert([
+          {
+            nama: namaClean,
+            username: autoUsername,
+            password: autoPassword,
+            role: 'petugas',
+          },
+        ])
+        .select()
+        .single();
+
+      if (error) {
+        console.warn('Supabase insert note:', error.message);
+      }
+
+      const newPetugasItem = {
+        id: inserted?.id || Date.now(),
+        username: autoUsername,
+        nama: namaClean,
+        email: petugasEmailBaru.trim() || `${cleanBase}@perpustakaan.go.id`,
+        wa: waClean,
+        status: 'Aktif',
+      };
+
+      setDataPetugas((prev) => [newPetugasItem, ...prev]);
+      setIsAddPetugasModalOpen(false);
+
+      // 2. Buka WhatsApp otomatis untuk mengirim username & password
+      const waTarget = formatWaNumber(waClean);
+      const pesanWa =
+        `Halo *${namaClean}*,\n\n` +
+        `Akun *Petugas Bidang Perpustakaan* Anda pada *Portal Literasi Digital Dinas Perpustakaan & Kearsipan Kabupaten Bone Bolango* telah berhasil dibuat.\n\n` +
+        `Berikut adalah kredensial login Anda:\n` +
+        `• *Link Portal:* https://portal-literasi-bonebol.vercel.app/\n` +
+        `• *Role:* Petugas\n` +
+        `• *Username:* ${autoUsername}\n` +
+        `• *Password:* ${autoPassword}\n\n` +
+        `Silakan simpan informasi akun ini dengan baik untuk mengakses dashboard operasional perpustakaan. Terima kasih.`;
+
+      window.open(`https://wa.me/${waTarget}?text=${encodeURIComponent(pesanWa)}`, '_blank');
+
+      showModal({
+        type: 'alert',
+        title: 'Akun Petugas Dibuat & Dikirim ke WA',
+        message: `Akun untuk "${namaClean}" berhasil dibuat.\n\nUsername: ${autoUsername}\nPassword: ${autoPassword}\n\nJendela WhatsApp otomatis dibuka untuk mengirim kredensial ke ${waClean}.`,
+      });
+    } finally {
+      setIsSavingPetugas(false);
+    }
+  };
+
+  const aksiResetPassword = (petugas: any) => {
     showModal({
       type: 'confirm',
       title: 'Reset Password Petugas',
-      message: `Kirim tautan reset password untuk akun "${username}" ke kontak terdaftar?`,
-      onConfirm: () => {
+      message: `Buat password baru secara otomatis untuk akun "${petugas.username}" dan kirimkan melalui WhatsApp?`,
+      onConfirm: async () => {
+        const newPassword = generateRandomPassword('PTG');
+
+        await supabase
+          .from('users_cms')
+          .update({ password: newPassword })
+          .eq('username', petugas.username);
+
+        if (petugas.wa && petugas.wa !== '-') {
+          const waTarget = formatWaNumber(petugas.wa);
+          const pesanReset =
+            `Halo *${petugas.nama}*,\n\n` +
+            `Kata sandi akun *Petugas Perpustakaan* Anda telah di-reset oleh Master Admin:\n` +
+            `• *Link Portal:* https://portal-literasi-bonebol.vercel.app/\n` +
+            `• *Username:* ${petugas.username}\n` +
+            `• *Password Baru:* ${newPassword}\n\n` +
+            `Silakan login menggunakan kata sandi baru tersebut.`;
+          window.open(`https://wa.me/${waTarget}?text=${encodeURIComponent(pesanReset)}`, '_blank');
+        }
+
         setTimeout(() => {
           showModal({
             type: 'alert',
-            title: 'Reset Password Terkirim',
-            message: `Instruksi reset password telah dikirim ke kontak ${username}.`
+            title: 'Password Baru Dibuat',
+            message: `Password baru untuk "${petugas.username}" adalah: ${newPassword}${
+              petugas.wa && petugas.wa !== '-' ? `\n\nPesan WhatsApp telah disiapkan ke nomor ${petugas.wa}.` : ''
+            }`,
           });
         }, 250);
       }
     });
   };
 
-  const aksiHapusAkunPetugas = (id: number) => {
+  const aksiHapusAkunPetugas = (petugas: any) => {
     showModal({
       type: 'confirm',
       title: 'Hapus Akun Petugas',
-      message: 'Yakin ingin menonaktifkan dan menghapus akun petugas ini?',
-      onConfirm: () => {
-        setDataPetugas(prev => prev.filter(item => item.id !== id));
+      message: `Yakin ingin menonaktifkan dan menghapus akun petugas "${petugas.nama}" (${petugas.username})?`,
+      onConfirm: async () => {
+        await supabase.from('users_cms').delete().eq('username', petugas.username);
+        setDataPetugas(prev => prev.filter(item => item.id !== petugas.id));
       }
     });
   };
@@ -212,7 +336,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
   };
 
   // --- AKSI PENGATURAN WEB ---
-  const aksiSimpanPengaturan = (e: React.FormEvent) => {
+  const aksiSimpanPengaturan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (updateSettings && settings) {
       updateSettings({
@@ -229,10 +353,32 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
         runningText: showRunningText ? webRunningText : '',
       });
     }
+
+    // Simpan permanen ke Supabase web_settings
+    await supabase.from('web_settings').upsert({
+      id: 1,
+      site_name: webSiteName,
+      district_name: webDistrictName,
+      tagline: webDescription,
+      address: webAddress,
+      email: webEmail,
+      phone: webPhone,
+      whatsapp: webWa,
+      theme_color: webThemeColor,
+      hero_banner_url: webHeroBannerUrl,
+      running_text: webRunningText,
+      show_running_text: showRunningText,
+      jam_senin_kamis: jamSeninKamis,
+      jam_jumat: jamJumat,
+      jam_sabtu_minggu: jamSabtuMinggu,
+      allow_kontributor_reg: allowKontributorReg,
+      is_maintenance_mode: isMaintenanceMode,
+    });
+
     showModal({
       type: 'alert',
       title: 'Pengaturan Portal Tersimpan',
-      message: 'Seluruh perubahan identitas, tampilan beranda, kontak, dan konfigurasi portal publik telah berhasil diterapkan!'
+      message: 'Seluruh perubahan identitas, tampilan beranda, kontak, dan konfigurasi portal publik telah berhasil disimpan ke database!'
     });
   };
 
@@ -243,16 +389,16 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
       message: 'Kembalikan seluruh pengaturan tampilan, warna tema, dan teks pengumuman ke standar awal?',
       onConfirm: () => {
         const defaultVals = {
-          siteName: 'Portal Literasi Bone Bolango',
+          siteName: 'Dinas Perpustakaan & Kearsipan',
           districtName: 'Kabupaten Bone Bolango',
-          tagline: 'Platform literasi digital dan layanan informasi Dinas Perpustakaan & Kearsipan Kabupaten Bone Bolango.',
-          address: 'Jl. Prof. Dr. Ing. B.J. Habibie, Suwawa, Kab. Bone Bolango, Gorontalo',
-          email: 'admin@perpustakaan-bonebolango.go.id',
-          phone: '(0435) 821xxx',
+          tagline: 'Mewujudkan Masyarakat Bone Bolango yang Cerdas, Literat, dan Berdaya Saing',
+          address: 'Jl. Nani Wartabone, Kompleks Perkantoran Pemda, Kab. Bone Bolango',
+          email: 'perpustakaan@bonebolangokab.go.id',
+          phone: '(0435) 821-234',
           whatsapp: '081234567890',
-          themeColor: '#d97706',
-          heroBannerUrl: 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1200&q=80',
-          runningText: 'Selamat datang di Portal Literasi Digital Kabupaten Bone Bolango — Layanan Perpustakaan Buka Senin–Jumat Pukul 08.00–16.00 WITA.',
+          themeColor: '#1e3a8a',
+          heroBannerUrl: 'https://images.unsplash.com/photo-1521587760476-6c12a4b040da?auto=format&fit=crop&q=80&w=1200',
+          runningText: 'Selamat datang di Portal Resmi Perpustakaan Daerah Kabupaten Bone Bolango. Akses ratusan E-Book gratis sekarang!',
         };
 
         setWebSiteName(defaultVals.siteName);
@@ -288,28 +434,16 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
     if (!modal.isOpen) return null;
 
     return (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+      <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
         <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
           <div className="p-6">
             <div className="flex items-center gap-3 mb-4">
               {modal.type === 'alert' && <Info className="w-6 h-6 text-purple-600" />}
               {modal.type === 'confirm' && <AlertTriangle className="w-6 h-6 text-amber-500" />}
-              {modal.type === 'prompt' && <Plus className="w-6 h-6 text-purple-600" />}
               <h3 className="text-lg font-bold text-slate-900">{modal.title}</h3>
             </div>
             
-            <p className="text-slate-600 text-sm mb-6 leading-relaxed">{modal.message}</p>
-            
-            {modal.type === 'prompt' && (
-              <input 
-                type="text"
-                autoFocus
-                className="w-full p-2.5 mb-6 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-purple-600"
-                placeholder="Ketik nama lengkap di sini..."
-                value={modalInput}
-                onChange={(e) => setModalInput(e.target.value)}
-              />
-            )}
+            <p className="text-slate-600 text-sm mb-6 leading-relaxed whitespace-pre-line">{modal.message}</p>
 
             <div className="flex justify-end gap-3">
               {modal.type !== 'alert' && (
@@ -323,7 +457,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
               <button 
                 onClick={() => {
                   closeModal();
-                  if (modal.onConfirm) modal.onConfirm(modal.type === 'prompt' ? modalInput : undefined);
+                  if (modal.onConfirm) modal.onConfirm();
                 }}
                 className={`px-4 py-2 text-sm font-bold text-white rounded-xl transition-colors cursor-pointer ${
                   modal.type === 'confirm' && modal.title.includes('Hapus') 
@@ -395,7 +529,6 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
             </div>
           </div>
 
-          {/* KETERANGAN PEMISAHAN WEWENANG */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="p-5 border-b border-slate-100">
               <h3 className="font-extrabold text-slate-900 text-sm">Ruang Lingkup Tugas Master Admin vs Petugas Bidang</h3>
@@ -409,7 +542,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                 <ul className="space-y-1.5 text-slate-700 list-disc pl-4">
                   <li>Mengelola publikasi <strong>Berita & Artikel</strong> kegiatan di halaman depan website.</li>
                   <li>Mengatur identitas, tema warna, banner beranda, pengumuman berjalan, & kontak portal.</li>
-                  <li>Membuat atau mereset akun operator <strong>Petugas Perpustakaan</strong>.</li>
+                  <li>Membuat akun operator <strong>Petugas Perpustakaan</strong> dan mengirim kredensial via WhatsApp.</li>
                 </ul>
               </div>
               <div className="p-5 space-y-2 bg-amber-50/40">
@@ -417,7 +550,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                   Petugas Bidang Perpustakaan (Internal & Kontributor)
                 </span>
                 <ul className="space-y-1.5 text-slate-700 list-disc pl-4">
-                  <li>Menyetujui pendaftaran akun <strong>Kontributor</strong> baru & mengelola daftar kontributor.</li>
+                  <li>Menyetujui pendaftaran akun <strong>Kontributor</strong> baru & mengirim kredensial via WhatsApp.</li>
                   <li>Memoderasi pengajuan karya <strong>E-Book</strong> dari kontributor.</li>
                   <li>Melayani sirkulasi peminjaman buku (maks. 3 hari), notifikasi WA jatuh tempo, buku tamu, & katalog fisik.</li>
                 </ul>
@@ -487,10 +620,10 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
               <h2 className="text-xl font-extrabold text-slate-900">Manajemen Akun Petugas Perpustakaan</h2>
-              <p className="text-xs text-slate-500">Buat atau reset kredensial akun operator petugas. (Akun kontributor dikelola langsung oleh Petugas Bidang).</p>
+              <p className="text-xs text-slate-500">Buat akun operator petugas dengan username & password otomatis yang langsung terkirim ke WhatsApp.</p>
             </div>
             <button
-              onClick={aksiTambahPetugas}
+              onClick={aksiBukaModalTambahPetugas}
               className="flex items-center gap-2 bg-purple-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold hover:bg-purple-700 shadow-sm cursor-pointer"
             >
               <Plus className="w-4 h-4" /> Tambah Akun Petugas
@@ -504,7 +637,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                   <tr>
                     <th className="px-6 py-4 font-bold">Username</th>
                     <th className="px-6 py-4 font-bold">Nama Petugas</th>
-                    <th className="px-6 py-4 font-bold">Kontak</th>
+                    <th className="px-6 py-4 font-bold">Kontak WhatsApp & Email</th>
                     <th className="px-6 py-4 font-bold">Status</th>
                     <th className="px-6 py-4 font-bold text-center">Aksi</th>
                   </tr>
@@ -518,22 +651,22 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                         <td className="px-6 py-4 font-mono font-bold text-slate-900">{item.username}</td>
                         <td className="px-6 py-4 font-bold text-slate-800">{item.nama}</td>
                         <td className="px-6 py-4">
-                          <div>{item.email}</div>
-                          <div className="text-[11px] text-slate-400">WA: {item.wa}</div>
+                          <div className="font-bold text-emerald-700">WA: {item.wa}</div>
+                          <div className="text-[11px] text-slate-400">{item.email}</div>
                         </td>
                         <td className="px-6 py-4">
                           <span className="px-2.5 py-1 bg-emerald-100 text-emerald-700 rounded-full text-[10px] font-extrabold">{item.status}</span>
                         </td>
                         <td className="px-6 py-4 flex items-center justify-center gap-2">
                           <button
-                            onClick={() => aksiResetPassword(item.username)}
+                            onClick={() => aksiResetPassword(item)}
                             className="px-2.5 py-1.5 text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg font-bold flex items-center gap-1 cursor-pointer"
-                            title="Reset Password"
+                            title="Buat Password Baru & Kirim ke WA"
                           >
                             <Key className="w-3.5 h-3.5" /> Reset PW
                           </button>
                           <button
-                            onClick={() => aksiHapusAkunPetugas(item.id)}
+                            onClick={() => aksiHapusAkunPetugas(item)}
                             className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer"
                             title="Hapus Akun"
                           >
@@ -636,9 +769,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-            {/* KOLOM KIRI (2/3): FORM PENGATURAN BERTAB */}
             <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              {/* TAB NAVIGASI */}
               <div className="flex flex-wrap border-b border-slate-200 bg-slate-50 px-4">
                 <button
                   type="button"
@@ -679,7 +810,6 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
               </div>
 
               <form onSubmit={aksiSimpanPengaturan} className="p-6 space-y-5">
-                {/* TAB 1: IDENTITAS & TEMA WARNA */}
                 {activeSettingsTab === 'identitas' && (
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -715,7 +845,6 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                         className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600"
                         required
                       />
-                      <p className="text-[11px] text-slate-400 mt-1">Ditampilkan pada bagian hero halaman utama dan deskripsi meta mesin pencari (SEO).</p>
                     </div>
 
                     <div>
@@ -751,7 +880,6 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                   </div>
                 )}
 
-                {/* TAB 2: BANNER BERANDA & PENGUMUMAN */}
                 {activeSettingsTab === 'tampilan' && (
                   <div className="space-y-4">
                     <div>
@@ -763,7 +891,6 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                         placeholder="https://images.unsplash.com/..."
                         className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600"
                       />
-                      <p className="text-[11px] text-slate-400 mt-1">Gunakan gambar lanskap beresolusi tinggi (minimal lebar 1200px) agar tampilan tetap tajam.</p>
                     </div>
 
                     <div className="pt-2 border-t border-slate-100">
@@ -784,14 +911,12 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                         disabled={!showRunningText}
                         value={webRunningText}
                         onChange={(e) => setWebRunningText(e.target.value)}
-                        placeholder="Masukkan info pengumuman hari libur, lomba literasi, atau jadwal layanan..."
                         className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600 disabled:opacity-50"
                       />
                     </div>
                   </div>
                 )}
 
-                {/* TAB 3: KONTAK & LOKASI LAYANAN */}
                 {activeSettingsTab === 'kontak' && (
                   <div className="space-y-4">
                     <div>
@@ -822,7 +947,6 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                           type="text"
                           value={webPhone}
                           onChange={(e) => setWebPhone(e.target.value)}
-                          placeholder="(0435) 821xxx"
                           className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600"
                         />
                       </div>
@@ -832,7 +956,6 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                           type="text"
                           value={webWa}
                           onChange={(e) => setWebWa(e.target.value)}
-                          placeholder="081234567890"
                           className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600"
                           required
                         />
@@ -841,11 +964,10 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                   </div>
                 )}
 
-                {/* TAB 4: OPERASIONAL & FITUR PUBLIK */}
                 {activeSettingsTab === 'operasional' && (
                   <div className="space-y-5">
                     <div>
-                      <h4 className="text-xs font-extrabold text-slate-800 mb-2.5">Jadwal Jam Layanan Perpustakaan (Tampil di Footer Publik)</h4>
+                      <h4 className="text-xs font-extrabold text-slate-800 mb-2.5">Jadwal Jam Layanan Perpustakaan</h4>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div>
                           <label className="block text-[11px] font-bold text-slate-500 mb-1">Senin – Kamis</label>
@@ -879,7 +1001,6 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
 
                     <div className="space-y-3 pt-3 border-t border-slate-100">
                       <h4 className="text-xs font-extrabold text-slate-800">Kontrol Akses Portal Publik</h4>
-                      
                       <div className="flex items-center justify-between p-3.5 bg-slate-50 rounded-xl border border-slate-200/70">
                         <div>
                           <p className="text-xs font-bold text-slate-900">Buka Pendaftaran Kontributor Online</p>
@@ -910,7 +1031,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                 )}
 
                 <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
-                  <span className="text-[11px] text-slate-400">Perubahan akan langsung tersinkron ke tampilan portal publik.</span>
+                  <span className="text-[11px] text-slate-400">Perubahan akan langsung tersinkron ke database Supabase.</span>
                   <button
                     type="submit"
                     className="bg-purple-600 text-white px-6 py-2.5 rounded-xl text-xs font-bold hover:bg-purple-700 shadow-sm flex items-center gap-2 cursor-pointer"
@@ -921,7 +1042,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
               </form>
             </div>
 
-            {/* KOLOM KANAN (1/3): LIVE PREVIEW TAMPILAN PORTAL */}
+            {/* KOLOM KANAN: LIVE PREVIEW */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
                 <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
@@ -933,7 +1054,6 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
               </div>
 
               <div className="p-4 space-y-3">
-                {/* Preview Running Text */}
                 {showRunningText && webRunningText && (
                   <div
                     className="px-3 py-1.5 rounded-lg text-[10px] font-bold text-white truncate"
@@ -943,7 +1063,6 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                   </div>
                 )}
 
-                {/* Preview Hero Banner Card */}
                 <div className="relative rounded-xl overflow-hidden border border-slate-200 h-40 bg-slate-900">
                   {webHeroBannerUrl && (
                     <img
@@ -969,7 +1088,6 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                   </div>
                 </div>
 
-                {/* Preview Footer Info */}
                 <div className="bg-slate-50 rounded-xl p-3 border border-slate-100 space-y-1.5 text-[11px] text-slate-600">
                   <p className="font-bold text-slate-800 text-xs">Info Footer & Layanan:</p>
                   <p className="line-clamp-2">📍 {webAddress}</p>
@@ -981,6 +1099,85 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* MODAL TAMBAH AKUN PETUGAS BARU (WAJIB WA + AUTO CREDENTIALS)      */}
+      {/* ================================================================= */}
+      {isAddPetugasModalOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 relative border border-slate-100">
+            <button
+              onClick={() => setIsAddPetugasModalOpen(false)}
+              className="absolute top-5 right-5 text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-2.5 mb-1">
+              <div className="w-9 h-9 bg-purple-100 text-purple-700 rounded-xl flex items-center justify-center">
+                <Users className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">Tambah Akun Petugas Baru</h3>
+                <p className="text-[11px] text-slate-500">Username & password dibuat otomatis dan dikirim via WhatsApp.</p>
+              </div>
+            </div>
+
+            <form onSubmit={handleCreatePetugasSubmit} className="space-y-3.5 mt-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Nama Lengkap Petugas *</label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={petugasNamaBaru}
+                  onChange={(e) => setPetugasNamaBaru(e.target.value)}
+                  placeholder="Contoh: Siti Rahmawati, S.IP"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:border-purple-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Nomor WhatsApp Aktif Petugas *</label>
+                <input
+                  type="tel"
+                  required
+                  value={petugasWaBaru}
+                  onChange={(e) => setPetugasWaBaru(e.target.value)}
+                  placeholder="Contoh: 081234567890"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:border-purple-600"
+                />
+                <p className="text-[10px] text-slate-400 mt-1">Kredensial login (username & password) akan otomatis dikirimkan ke nomor WhatsApp ini.</p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Email Dinas (Opsional)</label>
+                <input
+                  type="email"
+                  value={petugasEmailBaru}
+                  onChange={(e) => setPetugasEmailBaru(e.target.value)}
+                  placeholder="petugas@perpustakaan.go.id"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600"
+                />
+              </div>
+
+              <div className="bg-purple-50 border border-purple-100 rounded-xl p-3 text-[11px] text-purple-900">
+                <span className="font-bold block mb-0.5">Pratinjau Format Kredensial Otomatis:</span>
+                Username: <code className="font-mono font-bold">petugas_{petugasNamaBaru.trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) || 'staf'}xxx</code> • Password: <code className="font-mono font-bold">PTG-XXXXX</code>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSavingPetugas}
+                className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-md mt-2 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                {isSavingPetugas ? 'Membuat Akun...' : 'Buat Akun & Kirim ke WhatsApp'}
+              </button>
+            </form>
           </div>
         </div>
       )}

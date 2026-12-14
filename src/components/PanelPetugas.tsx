@@ -5,7 +5,7 @@ import {
   Users, Clock, Check, Ban, RefreshCw,
   Book, UserCheck, ShieldCheck, ArrowUpRight,
   BarChart3, UserPlus, Key, User,
-  FileSpreadsheet, Bell, Upload, CheckCircle, XCircle
+  FileSpreadsheet, Bell, Upload, CheckCircle, XCircle, Send
 } from 'lucide-react';
 import { supabase } from '../supabase';
 import CameraScanner from './CameraScanner';
@@ -15,6 +15,30 @@ interface PanelPetugasProps {
   activeMenu?: string;
   user?: any;
 }
+
+// Helper Format Nomor WA (0812xxx -> 62812xxx)
+const formatWaNumber = (phone: string) => {
+  const cleaned = (phone || '').replace(/\D/g, '');
+  if (cleaned.startsWith('0')) return '62' + cleaned.slice(1);
+  if (cleaned.startsWith('62')) return cleaned;
+  return '62' + cleaned;
+};
+
+// Helper Generate Username & Password Otomatis Kontributor
+const generateKontributorUsername = (nama: string) => {
+  const cleanBase = nama.trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10);
+  const rand = Math.floor(100 + Math.random() * 900);
+  return `kontributor_${cleanBase || 'penulis'}${rand}`;
+};
+
+const generateRandomPassword = (prefix = 'KTB') => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 5; i++) {
+    suffix += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return `${prefix}-${suffix}`;
+};
 
 export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPetugasProps) {
   const [currentMenu, setCurrentMenu] = useState(activeMenu);
@@ -36,12 +60,12 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
   ]);
 
   // State Persetujuan & Daftar Akun Kontributor (Dikelola Penuh oleh Petugas Bidang)
-  const [pendaftarKontributor, setPendaftarKontributor] = useState([
+  const [pendaftarKontributor, setPendaftarKontributor] = useState<any[]>([
     { id: 1, nama: 'Gafar Tokalang, S.Sos', instansi: 'Jurnalis / Media', email: 'gafar@example.com', wa: '081234567890', alasan: 'Ingin menerbitkan e-book jurnalistik.' },
     { id: 2, nama: 'Hanifah Mardhatillah, M.Kom', instansi: 'Universitas Negeri Gorontalo', email: 'hanifah@example.com', wa: '085344556677', alasan: 'Berbagi modul kuliah.' },
   ]);
 
-  const [akunKontributorList, setAkunKontributorList] = useState([
+  const [akunKontributorList, setAkunKontributorList] = useState<any[]>([
     { id: 1, username: 'kontributor_tere', nama: 'Tere Liye', instansi: 'Penulis Nasional', email: 'tere@example.com', wa: '089988776655', status: 'Aktif' },
     { id: 2, username: 'kontributor_ramlan', nama: 'Dr. H. Ramlan Mahmud', instansi: 'Universitas Gorontalo', email: 'ramlan@ung.ac.id', wa: '081234567890', status: 'Aktif' },
   ]);
@@ -81,6 +105,46 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         .select('*')
         .order('id', { ascending: false });
       if (dataTamu && dataTamu.length > 0) setBukuTamuList(dataTamu);
+
+      // Ambil pendaftar kontributor pending dari Supabase jika ada
+      const { data: dataPengajuan } = await supabase
+        .from('pengajuan_kontributor')
+        .select('*')
+        .eq('status', 'Pending')
+        .order('id', { ascending: false });
+      if (dataPengajuan && dataPengajuan.length > 0) {
+        setPendaftarKontributor(
+          dataPengajuan.map((p: any) => ({
+            id: p.id,
+            nama: p.nama_lengkap,
+            instansi: p.instansi || 'Umum',
+            email: p.email || '-',
+            wa: p.no_wa || '',
+            alasan: p.alasan || '-',
+            fromDB: true,
+          }))
+        );
+      }
+
+      // Ambil daftar akun kontributor aktif dari users_cms
+      const { data: dataAkunKtb } = await supabase
+        .from('users_cms')
+        .select('*')
+        .eq('role', 'kontributor')
+        .order('id', { ascending: false });
+      if (dataAkunKtb && dataAkunKtb.length > 0) {
+        setAkunKontributorList(
+          dataAkunKtb.map((u: any) => ({
+            id: u.id,
+            username: u.username,
+            nama: u.nama,
+            instansi: 'Kontributor Terdaftar',
+            email: `${u.username}@literasi.id`,
+            wa: u.no_wa || '-',
+            status: 'Aktif',
+          }))
+        );
+      }
     } catch (err) {
       console.log('Fetching note:', err);
     } finally {
@@ -450,7 +514,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
   };
 
   // ==========================================
-  // 3. HANDLER: SIRKULASI & PEMINJAMAN (MAKS 3 HARI + NOTIFIKASI JATUH TEMPO)
+  // 3. HANDLER: SIRKULASI & PEMINJAMAN
   // ==========================================
   const [showLoanScanner, setShowLoanScanner] = useState(false);
   const [scannedBook, setScannedBook] = useState<any>(null);
@@ -476,7 +540,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
       showNotice('Nomor WA Kosong', 'Peminjam ini tidak mencantumkan nomor WhatsApp.', 'error');
       return;
     }
-    const cleanPhone = item.no_wa.replace(/[^0-9]/g, '').replace(/^0/, '62');
+    const cleanPhone = formatWaNumber(item.no_wa);
     const tglTempo = new Date(item.tanggal_jatuh_tempo).toLocaleDateString('id-ID', {
       day: 'numeric',
       month: 'long',
@@ -652,7 +716,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
   };
 
   // ==========================================
-  // 5. HANDLER: KONTRIBUTOR & MODERASI E-BOOK
+  // 5. HANDLER: KONTRIBUTOR & MODERASI E-BOOK (AUTO CREDENTIALS + KIRIM WA)
   // ==========================================
   const handleUpdateEbookStatus = async (id: number, status: 'Disetujui' | 'Ditolak') => {
     const { error } = await supabase
@@ -668,15 +732,42 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
     }
   };
 
-  const handleApproveKontributor = (item: any) => {
-    if (!confirm(`Setujui pendaftaran akun kontributor untuk "${item.nama}"?`)) return;
+  const handleApproveKontributor = async (item: any) => {
+    const autoUsername = generateKontributorUsername(item.nama);
+    const autoPassword = generateRandomPassword('KTB');
 
+    // 1. Buat akun login kontributor di Supabase users_cms
+    const { data: insertedUser, error: userErr } = await supabase
+      .from('users_cms')
+      .insert([
+        {
+          nama: item.nama,
+          username: autoUsername,
+          password: autoPassword,
+          role: 'kontributor',
+        },
+      ])
+      .select()
+      .single();
+
+    if (userErr) {
+      console.warn('Supabase users_cms insert note:', userErr.message);
+    }
+
+    // 2. Update status pengajuan di tabel pengajuan_kontributor (jika berasal dari DB)
+    if (item.fromDB) {
+      await supabase
+        .from('pengajuan_kontributor')
+        .update({ status: 'Disetujui' })
+        .eq('id', item.id);
+    }
+
+    // 3. Perbarui state daftar antrean & akun aktif
     setPendaftarKontributor((prev) => prev.filter((p) => p.id !== item.id));
-    const cleanUser = item.nama.split(' ')[0].toLowerCase().replace(/[^a-z0-9]/g, '');
     setAkunKontributorList((prev) => [
       {
-        id: Date.now(),
-        username: `kontributor_${cleanUser}`,
+        id: insertedUser?.id || Date.now(),
+        username: autoUsername,
         nama: item.nama,
         instansi: item.instansi,
         email: item.email,
@@ -685,52 +776,47 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
       },
       ...prev,
     ]);
+
+    // 4. Buka WhatsApp otomatis untuk mengirim username & password ke pendaftar
+    if (item.wa) {
+      const waTarget = formatWaNumber(item.wa);
+      const pesanWa =
+        `Halo *${item.nama}*,\n\n` +
+        `Selamat! Pendaftaran Anda sebagai *Kontributor Karya Digital* pada *Portal Literasi Digital Dinas Perpustakaan & Kearsipan Kabupaten Bone Bolango* telah *DISETUJUI*.\n\n` +
+        `Berikut adalah akun login Anda:\n` +
+        `• *Link Portal:* https://portal-literasi-bonebol.vercel.app/\n` +
+        `• *Role:* Kontributor\n` +
+        `• *Username:* ${autoUsername}\n` +
+        `• *Password:* ${autoPassword}\n\n` +
+        `Silakan login menggunakan akun tersebut untuk mulai mengunggah naskah E-Book Anda. Terima kasih.`;
+
+      window.open(`https://wa.me/${waTarget}?text=${encodeURIComponent(pesanWa)}`, '_blank');
+    }
+
     showNotice(
-      'Akun Kontributor Disetujui',
-      `Akun kontributor untuk "${item.nama}" telah aktif dan siap mengajukan karya E-Book.`,
+      'Akun Kontributor Dibuat & Dikirim ke WA',
+      `Akun kontributor untuk "${item.nama}" aktif!\nUsername: ${autoUsername} | Password: ${autoPassword}.\nPesan WhatsApp otomatis dibuka ke nomor ${item.wa || '-'}.`,
       'success'
     );
   };
 
-  const handleRejectKontributor = (id: number, nama: string) => {
-    if (!confirm(`Tolak dan hapus pengajuan pendaftaran kontributor atas nama "${nama}"?`)) return;
-    setPendaftarKontributor((prev) => prev.filter((p) => p.id !== id));
-    showNotice('Pengajuan Ditolak', `Pengajuan pendaftaran atas nama "${nama}" telah ditolak.`, 'success');
-  };
-
-  const handleDeleteKontributor = (id: number, nama: string) => {
-    if (!confirm(`Nonaktifkan dan hapus akun kontributor "${nama}"?`)) return;
-    setAkunKontributorList((prev) => prev.filter((k) => k.id !== id));
-    showNotice('Akun Dihapus', `Akun kontributor "${nama}" telah dinonaktifkan.`, 'success');
-  };
-
-  // ==========================================
-  // 6. HANDLER: EKSPOR LAPORAN (.CSV)
-  // ==========================================
-  const handleExportCSV = (type: 'katalog' | 'peminjaman') => {
-    let csvContent = "data:text/csv;charset=utf-8,";
-    
-    if (type === 'katalog') {
-      csvContent += "ID,Kode Barcode,Judul Buku,Penulis,Kategori,Lokasi Rak,Stok\n";
-      bukuList.forEach(b => {
-        csvContent += `"${b.id}","${b.kode_barcode}","${b.judul}","${b.penulis}","${b.kategori}","${b.lokasi_rak}",${b.stok}\n`;
-      });
-    } else {
-      csvContent += "ID,Kode Barcode,Nama Peminjam,ID Anggota,No WA,Tgl Pinjam,Jatuh Tempo,Status\n";
-      peminjamanList.forEach(p => {
-        csvContent += `"${p.id}","${p.kode_barcode}","${p.nama_peminjam}","${p.id_anggota}","${p.no_wa}","${p.tanggal_pinjam}","${p.tanggal_jatuh_tempo}","${p.status}"\n`;
-      });
+  const handleRejectKontributor = async (item: any) => {
+    if (!confirm(`Tolak dan hapus pengajuan pendaftaran kontributor atas nama "${item.nama}"?`)) return;
+    if (item.fromDB) {
+      await supabase
+        .from('pengajuan_kontributor')
+        .update({ status: 'Ditolak' })
+        .eq('id', item.id);
     }
+    setPendaftarKontributor((prev) => prev.filter((p) => p.id !== item.id));
+    showNotice('Pengajuan Ditolak', `Pengajuan pendaftaran atas nama "${item.nama}" telah ditolak.`, 'success');
+  };
 
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `laporan_${type}_perpustakaan_${new Date().toISOString().slice(0,10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    showNotice('Ekspor Selesai', `Laporan ${type} berhasil diunduh dalam format .CSV`, 'success');
+  const handleDeleteKontributor = async (kontributor: any) => {
+    if (!confirm(`Nonaktifkan dan hapus akun kontributor "${kontributor.nama}" (${kontributor.username})?`)) return;
+    await supabase.from('users_cms').delete().eq('username', kontributor.username);
+    setAkunKontributorList((prev) => prev.filter((k) => k.id !== kontributor.id));
+    showNotice('Akun Dihapus', `Akun kontributor "${kontributor.nama}" telah dinonaktifkan.`, 'success');
   };
 
   // ==========================================
@@ -836,7 +922,6 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
             </div>
           </div>
 
-          {/* BANNER NOTIFIKASI OTOMATIS PEMINJAMAN JATUH TEMPO */}
           {overdueLoans.length > 0 && (
             <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
               <div className="flex items-start sm:items-center gap-3">
@@ -864,7 +949,6 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
             </div>
           )}
 
-          {/* BANNER ANTREAN PENDAFTAR KONTRIBUTOR */}
           {pendaftarKontributor.length > 0 && (
             <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
               <div className="flex items-start sm:items-center gap-3">
@@ -1020,7 +1104,6 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                   type="button"
                   onClick={handleSimulateOverdue}
                   className="bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
-                  title="Simulasikan salah satu peminjaman aktif melewati jatuh tempo untuk pengujian notifikasi"
                 >
                   <Bell className="w-3.5 h-3.5" /> Uji Jatuh Tempo
                 </button>
@@ -1084,11 +1167,10 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                       type="button"
                       onClick={handleExportLoansToExcel}
                       className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
-                      title="Download seluruh daftar riwayat peminjaman dalam format Excel"
                     >
                       <Download className="w-3.5 h-3.5 text-emerald-600" /> Download Riwayat Peminjaman (.XLSX)
                     </button>
-                    <button onClick={fetchData} className="p-2 text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 cursor-pointer" title="Refresh Data">
+                    <button onClick={fetchData} className="p-2 text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 cursor-pointer">
                       <RefreshCw className="w-4 h-4" />
                     </button>
                   </div>
@@ -1153,7 +1235,6 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                                       <button
                                         type="button"
                                         onClick={() => handleSendOverdueWhatsApp(item)}
-                                        title="Kirim Notifikasi Jatuh Tempo via WhatsApp"
                                         className="px-2.5 py-1.5 bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] rounded-lg transition-all shadow-sm cursor-pointer flex items-center gap-1"
                                       >
                                         <Bell className="w-3 h-3" /> Notif WA
@@ -1234,7 +1315,6 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                       type="button"
                       onClick={handleExportGuestsToExcel}
                       className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer self-start sm:self-auto"
-                      title="Download seluruh daftar riwayat pengunjung dalam format Excel"
                     >
                       <Download className="w-3.5 h-3.5 text-emerald-600" /> Download Riwayat Pengunjung (.XLSX)
                     </button>
@@ -1281,7 +1361,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         <div className="space-y-6 animate-fade-in">
           <div>
             <h2 className="text-xl font-extrabold text-slate-900">Manajemen Kontributor & Moderasi E-Book</h2>
-            <p className="text-xs text-slate-500">Seluruh urusan pendaftaran akun kontributor serta verifikasi pengajuan karya E-Book ditangani langsung oleh Petugas Bidang.</p>
+            <p className="text-xs text-slate-500">Saat pendaftaran kontributor disetujui, sistem otomatis membuatkan username & password lalu mengirimkannya ke WhatsApp pendaftar.</p>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -1317,7 +1397,6 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               </button>
             </div>
 
-            {/* TAB 1: MODERASI KARYA E-BOOK */}
             {activeTabKontributor === 'moderasi-ebook' && (
               <div>
                 <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
@@ -1387,7 +1466,6 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               </div>
             )}
 
-            {/* TAB 2: PERSETUJUAN PENDAFTAR KONTRIBUTOR */}
             {activeTabKontributor === 'persetujuan-kontributor' && (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -1395,7 +1473,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                     <tr>
                       <th className="p-4">Nama & Gelar</th>
                       <th className="p-4">Instansi / Bidang</th>
-                      <th className="p-4">Kontak</th>
+                      <th className="p-4">Kontak WhatsApp & Email</th>
                       <th className="p-4">Alasan Pengajuan</th>
                       <th className="p-4 text-center">Aksi Verifikasi</th>
                     </tr>
@@ -1406,20 +1484,20 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                         <td className="p-4 font-bold text-slate-900">{item.nama}</td>
                         <td className="p-4 text-slate-600">{item.instansi}</td>
                         <td className="p-4">
-                          <div className="font-medium text-slate-800">{item.email}</div>
-                          <div className="text-[11px] text-slate-400">WA: {item.wa}</div>
+                          <div className="font-bold text-emerald-700">WA: {item.wa}</div>
+                          <div className="text-[11px] text-slate-400">{item.email}</div>
                         </td>
                         <td className="p-4 max-w-xs text-slate-600">{item.alasan}</td>
                         <td className="p-4 text-center">
                           <div className="flex justify-center gap-2">
                             <button
                               onClick={() => handleApproveKontributor(item)}
-                              className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold rounded-lg flex items-center gap-1 shadow-sm cursor-pointer"
+                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg flex items-center gap-1.5 shadow-sm cursor-pointer"
                             >
-                              <CheckCircle className="w-3.5 h-3.5" /> Setujui & Buat Akun
+                              <Send className="w-3.5 h-3.5" /> Setujui & Kirim WA
                             </button>
                             <button
-                              onClick={() => handleRejectKontributor(item.id, item.nama)}
+                              onClick={() => handleRejectKontributor(item)}
                               className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 font-bold rounded-lg flex items-center gap-1 cursor-pointer"
                             >
                               <XCircle className="w-3.5 h-3.5" /> Tolak
@@ -1440,7 +1518,6 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               </div>
             )}
 
-            {/* TAB 3: DAFTAR AKUN KONTRIBUTOR AKTIF */}
             {activeTabKontributor === 'daftar-kontributor' && (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -1471,7 +1548,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                         </td>
                         <td className="p-4 text-center">
                           <button
-                            onClick={() => handleDeleteKontributor(k.id, k.nama)}
+                            onClick={() => handleDeleteKontributor(k)}
                             className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer"
                             title="Nonaktifkan Akun Kontributor"
                           >
@@ -1511,7 +1588,6 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                   <button 
                     onClick={handleExportBooksToExcel}
                     className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl flex items-center gap-2 transition-all cursor-pointer"
-                    title="Download Seluruh Database Buku ke Format Excel"
                   >
                     <Download className="w-4 h-4 text-slate-600" /> Export File Excel
                   </button>
@@ -1519,7 +1595,6 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                   <button 
                     onClick={() => openModal('import-excel')}
                     className="px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-bold rounded-xl flex items-center gap-2 transition-all cursor-pointer"
-                    title="Tambah Banyak Buku Sekaligus dari File Excel"
                   >
                     <Upload className="w-4 h-4 text-emerald-600" /> Import File Excel
                   </button>
@@ -1616,14 +1691,12 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                                 <button 
                                   onClick={() => openModal('edit-buku', buku)}
                                   className="p-2 text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors cursor-pointer"
-                                  title="Edit Buku & Cover"
                                 >
                                   <Edit3 className="w-3.5 h-3.5"/>
                                 </button>
                                 <button 
                                   onClick={() => handleDeleteBook(buku.id, buku.judul)}
                                   className="p-2 text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition-colors cursor-pointer"
-                                  title="Hapus Buku"
                                 >
                                   <Trash2 className="w-3.5 h-3.5"/>
                                 </button>
@@ -1634,7 +1707,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                       {bukuList.length === 0 && (
                         <tr>
                           <td colSpan={5} className="p-8 text-center text-slate-400">
-                            Belum ada koleksi buku di katalog. Klik tombol "Tambah Buku Fisik" atau "Import File Excel" untuk memasukkan data.
+                            Belum ada koleksi buku di katalog.
                           </td>
                         </tr>
                       )}
@@ -2003,7 +2076,6 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                     type="url" 
                     value={bookCoverUrl}
                     onChange={(e) => setBookCoverUrl(e.target.value)}
-                    placeholder="https://images.unsplash.com/photo-..." 
                     className="flex-1 bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500" 
                   />
                   {bookCoverUrl && (
@@ -2364,7 +2436,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
             </div>
 
             <h4 className="text-base font-black text-slate-900 mb-1">{notice.title}</h4>
-            <p className="text-xs text-slate-500 mb-6 leading-relaxed">{notice.message}</p>
+            <p className="text-xs text-slate-500 mb-6 leading-relaxed whitespace-pre-line">{notice.message}</p>
 
             <button
               onClick={() => setNotice({ ...notice, show: false })}

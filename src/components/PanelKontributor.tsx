@@ -9,10 +9,13 @@ import { supabase } from '../supabase';
 
 interface PanelKontributorProps {
   activeMenu: string;
-  user: { name: string; role: 'admin' | 'petugas' | 'kontributor'; username?: string };
+  user: { name: string; role: 'admin' | 'petugas' | 'kontributor' | 'pengelola_perpus'; username?: string };
+  onUpdateUser?: (patch: Partial<{ name: string; username?: string }>) => void;
 }
 
-export default function PanelKontributor({ activeMenu, user }: PanelKontributorProps) {
+const DEFAULT_DDC = '000 - Karya Umum';
+
+export default function PanelKontributor({ activeMenu, user, onUpdateUser }: PanelKontributorProps) {
   const [karyaList, setKaryaList] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [filterStatus, setFilterStatus] = useState<string>('semua');
@@ -37,7 +40,7 @@ export default function PanelKontributor({ activeMenu, user }: PanelKontributorP
   const [editingId, setEditingId] = useState<number | null>(null);
   const [formKarya, setFormKarya] = useState({
     judul: '',
-    kategori: 'Karya Lokal',
+    kategori: DEFAULT_DDC,
     halaman: '60',
     deskripsi: '',
     coverUrl: '',
@@ -46,6 +49,7 @@ export default function PanelKontributor({ activeMenu, user }: PanelKontributorP
     harga: '',
     noWa: profilForm.wa || ''
   });
+  const [uploadingField, setUploadingField] = useState<'coverUrl' | 'fileUrl' | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -56,6 +60,27 @@ export default function PanelKontributor({ activeMenu, user }: PanelKontributorP
     const digits = raw.replace(/[^0-9]/g, '');
     if (!digits) return '';
     return digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
+  };
+
+  // Helper kirim notifikasi otomatis ke Panel Petugas
+  const kirimNotifPetugas = async (
+    judul: string,
+    pesan: string,
+    tipe: 'info' | 'success' | 'warning' = 'info'
+  ) => {
+    try {
+      await supabase.from('notifikasi').insert([
+        {
+          target_role: 'petugas',
+          judul,
+          pesan,
+          tipe,
+          is_read: false,
+        },
+      ]);
+    } catch (err) {
+      console.warn('Gagal mengirim notifikasi:', err);
+    }
   };
 
   const fetchMyKarya = async () => {
@@ -81,39 +106,64 @@ export default function PanelKontributor({ activeMenu, user }: PanelKontributorP
     fetchMyKarya();
   }, [activeMenu, user.name]);
 
-  // Upload file ke Supabase Storage (opsional jika bucket 'ebooks' tersedia, atau fallback URL)
+  // Upload file ke Supabase Storage (cukup salah satu: file perangkat ATAU link URL)
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, field: 'coverUrl' | 'fileUrl') => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const fileExt = file.name.split('.').pop();
-    const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${fileExt}`;
-    const folder = field === 'coverUrl' ? 'covers' : 'pdfs';
+    setSubmitMessage(null);
+    setUploadingField(field);
 
-    const { error: uploadError } = await supabase.storage
-      .from('ebooks')
-      .upload(`${folder}/${fileName}`, file);
+    try {
+      const fileExt = file.name.split('.').pop();
+      const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${fileExt}`;
+      const folder = field === 'coverUrl' ? 'covers' : 'pdfs';
 
-    if (uploadError) {
-      setSubmitMessage({
-        type: 'error',
-        text: 'Storage bucket belum tersedia — silakan tempelkan tautan Google Drive / URL langsung pada kolom input di atas.'
-      });
-      return;
-    }
+      const { error: uploadError } = await supabase.storage
+        .from('ebooks')
+        .upload(`${folder}/${fileName}`, file);
 
-    const { data: publicUrlData } = supabase.storage
-      .from('ebooks')
-      .getPublicUrl(`${folder}/${fileName}`);
+      if (uploadError) {
+        setSubmitMessage({
+          type: 'error',
+          text: 'Gagal mengunggah ke storage bucket — pastikan bucket "ebooks" aktif di Supabase, atau tempelkan tautan Google Drive / URL pada kolom di atas.'
+        });
+        return;
+      }
 
-    if (publicUrlData?.publicUrl) {
-      setFormKarya((prev) => ({ ...prev, [field]: publicUrlData.publicUrl }));
+      const { data: publicUrlData } = supabase.storage
+        .from('ebooks')
+        .getPublicUrl(`${folder}/${fileName}`);
+
+      if (publicUrlData?.publicUrl) {
+        setFormKarya((prev) => ({ ...prev, [field]: publicUrlData.publicUrl }));
+      }
+    } finally {
+      setUploadingField(null);
     }
   };
 
   const handleAjukanKarya = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitMessage(null);
+
+    if (uploadingField) {
+      setSubmitMessage({
+        type: 'error',
+        text: 'Mohon tunggu hingga proses unggah file selesai sebelum mengajukan karya.'
+      });
+      return;
+    }
+
+    // Validasi: Cukup salah satu (Link URL ATAU file PDF yang sudah diunggah dari perangkat)
+    if (!formKarya.fileUrl.trim()) {
+      setSubmitMessage({
+        type: 'error',
+        text: 'Mohon lampirkan naskah PDF — cukup isi tautan/URL ATAU pilih file PDF dari perangkat Anda.'
+      });
+      return;
+    }
+
     setIsSubmitting(true);
 
     const payload = {
@@ -140,6 +190,12 @@ export default function PanelKontributor({ activeMenu, user }: PanelKontributorP
     if (error) {
       setSubmitMessage({ type: 'error', text: 'Gagal menyimpan karya: ' + error.message });
     } else {
+      await kirimNotifPetugas(
+        editingId ? 'Revisi E-Book Masuk' : 'Pengajuan E-Book Baru',
+        `${user.name} ${editingId ? 'mengirim ulang revisi' : 'mengajukan'} naskah "${formKarya.judul.trim()}" untuk dimoderasi.`,
+        'info'
+      );
+
       setSubmitMessage({
         type: 'success',
         text: editingId
@@ -149,7 +205,7 @@ export default function PanelKontributor({ activeMenu, user }: PanelKontributorP
       setEditingId(null);
       setFormKarya({
         judul: '',
-        kategori: 'Karya Lokal',
+        kategori: DEFAULT_DDC,
         halaman: '60',
         deskripsi: '',
         coverUrl: '',
@@ -167,7 +223,7 @@ export default function PanelKontributor({ activeMenu, user }: PanelKontributorP
     setSubmitMessage(null);
     setFormKarya({
       judul: item.judul || '',
-      kategori: item.kategori || 'Karya Lokal',
+      kategori: item.kategori || DEFAULT_DDC,
       halaman: String(item.halaman || 60),
       deskripsi: item.deskripsi || '',
       coverUrl: item.cover_url || '',
@@ -181,6 +237,11 @@ export default function PanelKontributor({ activeMenu, user }: PanelKontributorP
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     await supabase.from('ebook').delete().eq('id', deleteTarget.id);
+    await kirimNotifPetugas(
+      'Pengajuan E-Book Dibatalkan',
+      `${user.name} menghapus pengajuan naskah "${deleteTarget.judul}".`,
+      'warning'
+    );
     setDeleteTarget(null);
     fetchMyKarya();
   };
@@ -353,7 +414,7 @@ export default function PanelKontributor({ activeMenu, user }: PanelKontributorP
                   setEditingId(null);
                   setFormKarya({
                     judul: '',
-                    kategori: 'Karya Lokal',
+                    kategori: DEFAULT_DDC,
                     halaman: '60',
                     deskripsi: '',
                     coverUrl: '',
@@ -398,23 +459,26 @@ export default function PanelKontributor({ activeMenu, user }: PanelKontributorP
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Kategori / Genre Koleksi *</label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Kategori / Klasifikasi DDC (INLISLite) *</label>
                     <select
                       value={formKarya.kategori}
                       onChange={(e) => setFormKarya({ ...formKarya, kategori: e.target.value })}
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-600"
                     >
-                      <option value="Karya Lokal">Karya Lokal & Budaya Bone Bolango</option>
-                      <option value="Sejarah Daerah">Sejarah & Arsip Daerah</option>
-                      <option value="Pendidikan">Pendidikan & Buku Pelajaran</option>
-                      <option value="Sastra & Fiksi">Sastra, Puisi & Cerita Rakyat</option>
-                      <option value="Karya Ilmiah">Penelitian, Modul & Karya Ilmiah</option>
-                      <option value="Ekonomi & Potensi Daerah">Pertanian, Kelautan & UMKM Lokal</option>
-                      <option value="Teknologi">Teknologi & Literasi Digital</option>
-                      <option value="Agama">Agama & Budi Pekerti</option>
-                      <option value="Kesehatan">Kesehatan & Lingkungan</option>
-                      <option value="Buku Anak">Buku Anak & Dongeng Nusantara</option>
+                      <option value="000 - Karya Umum">000 - Karya Umum, Informasi & Ilmu Komputer</option>
+                      <option value="100 - Filsafat">100 - Filsafat & Psikologi</option>
+                      <option value="200 - Agama">200 - Agama</option>
+                      <option value="300 - Ilmu Sosial">300 - Ilmu Sosial</option>
+                      <option value="400 - Bahasa">400 - Bahasa</option>
+                      <option value="500 - Ilmu Murni">500 - Ilmu Murni (Sains & Matematika)</option>
+                      <option value="600 - Ilmu Terapan">600 - Ilmu Terapan & Teknologi</option>
+                      <option value="700 - Kesenian">700 - Kesenian, Hiburan & Olahraga</option>
+                      <option value="800 - Kesusastraan">800 - Kesusastraan / Sastra</option>
+                      <option value="900 - Sejarah">900 - Sejarah & Geografi</option>
                     </select>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Tidak yakin memilih kelas DDC? Pilih yang paling mendekati—petugas dapat membantu menyesuaikan saat verifikasi.
+                    </p>
                   </div>
 
                   <div>
@@ -444,13 +508,13 @@ export default function PanelKontributor({ activeMenu, user }: PanelKontributorP
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
-                      <ImageIcon className="w-3.5 h-3.5 text-blue-600" /> URL Sampul / Cover Buku
+                      <ImageIcon className="w-3.5 h-3.5 text-blue-600" /> Sampul / Cover (Link atau File)
                     </label>
                     <input
                       type="url"
                       value={formKarya.coverUrl}
                       onChange={(e) => setFormKarya({ ...formKarya, coverUrl: e.target.value })}
-                      placeholder="https://... (tautan gambar cover)"
+                      placeholder="Tempel link gambar (kosongkan jika unggah file)"
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-blue-600"
                     />
                     <input
@@ -459,18 +523,25 @@ export default function PanelKontributor({ activeMenu, user }: PanelKontributorP
                       onChange={(e) => handleFileUpload(e, 'coverUrl')}
                       className="mt-1.5 text-[11px] text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
                     />
+                    {uploadingField === 'coverUrl' && (
+                      <p className="text-[11px] text-blue-600 font-semibold mt-1">Mengunggah file cover...</p>
+                    )}
+                    {formKarya.coverUrl && uploadingField !== 'coverUrl' && (
+                      <p className="text-[11px] text-emerald-600 font-semibold mt-1">
+                        ✓ Cover siap digunakan (cukup salah satu).
+                      </p>
+                    )}
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
-                      <LinkIcon className="w-3.5 h-3.5 text-blue-600" /> Tautan / File PDF Naskah *
+                      <LinkIcon className="w-3.5 h-3.5 text-blue-600" /> Naskah PDF (Link atau File) *
                     </label>
                     <input
                       type="url"
-                      required
                       value={formKarya.fileUrl}
                       onChange={(e) => setFormKarya({ ...formKarya, fileUrl: e.target.value })}
-                      placeholder="https://drive.google.com/... atau link PDF"
+                      placeholder="Tempel link PDF (kosongkan jika unggah file)"
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-blue-600"
                     />
                     <input
@@ -479,6 +550,14 @@ export default function PanelKontributor({ activeMenu, user }: PanelKontributorP
                       onChange={(e) => handleFileUpload(e, 'fileUrl')}
                       className="mt-1.5 text-[11px] text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
                     />
+                    {uploadingField === 'fileUrl' && (
+                      <p className="text-[11px] text-blue-600 font-semibold mt-1">Mengunggah file PDF...</p>
+                    )}
+                    {formKarya.fileUrl && uploadingField !== 'fileUrl' && (
+                      <p className="text-[11px] text-emerald-600 font-semibold mt-1">
+                        ✓ File/tautan PDF siap diajukan.
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -535,7 +614,7 @@ export default function PanelKontributor({ activeMenu, user }: PanelKontributorP
                 <div className="pt-2">
                   <button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || uploadingField !== null}
                     className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-6 py-3 rounded-xl text-xs font-bold flex items-center gap-2 shadow-md transition-all cursor-pointer"
                   >
                     <Send className="w-4 h-4" />
@@ -727,12 +806,28 @@ export default function PanelKontributor({ activeMenu, user }: PanelKontributorP
 
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 max-w-2xl">
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
+                const namaBaru = profilForm.nama.trim();
+                const namaLama = user.name;
+                const updatedProfil = { ...profilForm, nama: namaBaru || namaLama };
+
+                setProfilForm(updatedProfil);
                 try {
-                  localStorage.setItem(storageKey, JSON.stringify(profilForm));
+                  localStorage.setItem(storageKey, JSON.stringify(updatedProfil));
                 } catch {}
-                setFormKarya((prev) => ({ ...prev, noWa: profilForm.wa }));
+
+                if (namaBaru && namaBaru !== namaLama) {
+                  onUpdateUser?.({ name: namaBaru });
+                  await supabase.from('ebook').update({ pengunggah: namaBaru }).eq('pengunggah', namaLama);
+                  await kirimNotifPetugas(
+                    'Perubahan Profil Kontributor',
+                    `Kontributor "${namaLama}" mengubah nama profilnya menjadi "${namaBaru}".`,
+                    'info'
+                  );
+                }
+
+                setFormKarya((prev) => ({ ...prev, noWa: updatedProfil.wa }));
                 setProfilSaved(true);
                 setTimeout(() => setProfilSaved(false), 3000);
               }}

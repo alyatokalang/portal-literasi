@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { 
+import {
   Users, X, Plus, Edit, Trash2, Key, AlertTriangle, Info,
   ShieldCheck, ArrowUpRight, Newspaper, Globe, Palette,
   Image as ImageIcon, PhoneCall, Clock, RotateCcw, Eye, CheckCircle2, Send
@@ -68,28 +68,63 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
   const [petugasEmailBaru, setPetugasEmailBaru] = useState('');
   const [isSavingPetugas, setIsSavingPetugas] = useState(false);
 
-  // --- STATE BERITA & ARTIKEL PUBLIK ---
-  const [dataBerita, setDataBerita] = useState([
-    { id: 1, judul: 'Kegiatan Literasi Digital di Desa Molutabu', ringkasan: 'Program literasi keliling bagi pelajar pesisir Bone Bolango.', tanggal: '12 Okt 2026', status: 'Publikasi' },
-    { id: 2, judul: 'Pelatihan Jurnalistik: Teknik Wawancara', ringkasan: 'Workshop penulisan karya ilmiah dan jurnalistik daerah.', tanggal: '10 Okt 2026', status: 'Draft' },
-  ]);
-
-  // --- STATE MODAL TAMBAH/EDIT BERITA ---
+  // --- STATE BERITA & ARTIKEL PUBLIK (SINKRON SUPABASE, TANPA DUMMY) ---
+  const [dataBerita, setDataBerita] = useState<any[]>([]);
   const [isBeritaModalOpen, setIsBeritaModalOpen] = useState(false);
   const [editingBeritaId, setEditingBeritaId] = useState<number | null>(null);
   const [beritaJudul, setBeritaJudul] = useState('');
+  const [beritaSlug, setBeritaSlug] = useState('');
+  const [beritaKategori, setBeritaKategori] = useState('Berita Kegiatan');
   const [beritaRingkasan, setBeritaRingkasan] = useState('');
+  const [beritaIsi, setBeritaIsi] = useState('');
+  const [beritaCoverUrl, setBeritaCoverUrl] = useState('');
+  const [beritaCaption, setBeritaCaption] = useState('');
+  const [beritaPenulis, setBeritaPenulis] = useState('Redaksi Perpustakaan');
+  const [beritaTags, setBeritaTags] = useState('');
+  const [beritaIsHeadline, setBeritaIsHeadline] = useState(false);
+  const [beritaTanggalTerbit, setBeritaTanggalTerbit] = useState(
+    new Date().toISOString().split('T')[0]
+  );
   const [beritaStatus, setBeritaStatus] = useState<'Publikasi' | 'Draft'>('Publikasi');
+
+  // --- STATE PENGATURAN POP-UP INFORMASI BERANDA ---
+  const [popupAktif, setPopupAktif] = useState<boolean>(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem('portal_popup_info') || '{}');
+      return s.aktif !== undefined ? s.aktif : true;
+    } catch {
+      return true;
+    }
+  });
+  const [popupJudul, setPopupJudul] = useState<string>(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem('portal_popup_info') || '{}');
+      return s.judul || 'Informasi Potret Perpustakaan Bone Bolango 2025–2026';
+    } catch {
+      return 'Informasi Potret Perpustakaan Bone Bolango 2025–2026';
+    }
+  });
+  const [popupIsi, setPopupIsi] = useState<string>(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem('portal_popup_info') || '{}');
+      return (
+        s.isi ||
+        'Tercatat 390 unit perpustakaan (205 ber-NPP, 185 belum ber-NPP) dengan 7.235 judul dan 20.496 eksemplar koleksi. Cek infografis lengkap pada menu Tentang Kami.'
+      );
+    } catch {
+      return '';
+    }
+  });
 
   // --- STATE PENGATURAN WEB LENGKAP ---
   const [activeSettingsTab, setActiveSettingsTab] = useState<'identitas' | 'tampilan' | 'kontak' | 'operasional'>('identitas');
-  
-  const [webSiteName, setWebSiteName] = useState(settings?.siteName || 'Portal Literasi Bone Bolango');
+
+  const [webSiteName, setWebSiteName] = useState(settings?.siteName || 'SIMPEL-BONEBOL — Sistem Informasi Manajemen Perpustakaan dan Literasi Bone Bolango');
   const [webDistrictName, setWebDistrictName] = useState(settings?.districtName || 'Kabupaten Bone Bolango');
   const [webDescription, setWebDescription] = useState(settings?.tagline || 'Platform literasi digital dan layanan informasi Dinas Perpustakaan & Kearsipan Kabupaten Bone Bolango.');
   const [webThemeColor, setWebThemeColor] = useState(settings?.themeColor || '#1e3a8a');
   const [webHeroBannerUrl, setWebHeroBannerUrl] = useState(settings?.heroBannerUrl || 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1200&q=80');
-  const [webRunningText, setWebRunningText] = useState(settings?.runningText || 'Selamat datang di Portal Literasi Digital Kabupaten Bone Bolango — Layanan Perpustakaan Buka Senin–Jumat Pukul 08.00–16.00 WITA.');
+  const [webRunningText, setWebRunningText] = useState(settings?.runningText || 'Selamat datang di SIMPEL-BONEBOL — Sistem Informasi Manajemen Perpustakaan dan Literasi Bone Bolango — Layanan Perpustakaan Buka Senin–Jumat Pukul 08.00–16.00 WITA.');
   const [webAddress, setWebAddress] = useState(settings?.address || 'Jl. Prof. Dr. Ing. B.J. Habibie, Suwawa, Kab. Bone Bolango, Gorontalo');
   const [webEmail, setWebEmail] = useState(settings?.email || 'admin@perpustakaan-bonebolango.go.id');
   const [webPhone, setWebPhone] = useState(settings?.phone || '(0435) 821xxx');
@@ -137,8 +172,25 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
     }
   };
 
+  // Sinkronisasi daftar berita dari Supabase
+  const fetchBeritaFromDB = async () => {
+    try {
+      const { data } = await supabase
+        .from('berita')
+        .select('*')
+        .order('id', { ascending: false });
+
+      if (data) {
+        setDataBerita(data);
+      }
+    } catch (err) {
+      console.error('Gagal mengambil daftar berita:', err);
+    }
+  };
+
   useEffect(() => {
     fetchPetugasFromDB();
+    fetchBeritaFromDB();
   }, []);
 
   const showModal = (config: Omit<ModalConfig, 'isOpen'>) => {
@@ -166,7 +218,6 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
     const cleanBase = namaClean.toLowerCase().replace(/[^a-z0-9]/g, '');
 
     try {
-      // 1. Simpan ke database Supabase users_cms
       const { data: inserted, error } = await supabase
         .from('users_cms')
         .insert([
@@ -196,11 +247,10 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
       setDataPetugas((prev) => [newPetugasItem, ...prev]);
       setIsAddPetugasModalOpen(false);
 
-      // 2. Buka WhatsApp otomatis untuk mengirim username & password
       const waTarget = formatWaNumber(waClean);
       const pesanWa =
         `Halo *${namaClean}*,\n\n` +
-        `Akun *Petugas Bidang Perpustakaan* Anda pada *Portal Literasi Digital Dinas Perpustakaan & Kearsipan Kabupaten Bone Bolango* telah berhasil dibuat.\n\n` +
+        `Akun *Petugas Bidang Perpustakaan* Anda pada *SIMPEL-BONEBOL — Sistem Informasi Manajemen Perpustakaan dan Literasi Bone Bolango* telah berhasil dibuat.\n\n` +
         `Berikut adalah kredensial login Anda:\n` +
         `• *Link Portal:* https://portal-literasi-bonebol.vercel.app/\n` +
         `• *Role:* Petugas\n` +
@@ -208,7 +258,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
         `• *Password:* ${autoPassword}\n\n` +
         `Silakan simpan informasi akun ini dengan baik untuk mengakses dashboard operasional perpustakaan. Terima kasih.`;
 
-      window.open(`https://wa.me/${waTarget}?text=${encodeURIComponent(pesanWa)}`, '_blank');
+      window.open(`https://wa.me/${waTarget}?text=${encodeURIComponent(pesanWa)}`, '_blank', 'noopener,noreferrer');
 
       showModal({
         type: 'alert',
@@ -242,7 +292,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
             `• *Username:* ${petugas.username}\n` +
             `• *Password Baru:* ${newPassword}\n\n` +
             `Silakan login menggunakan kata sandi baru tersebut.`;
-          window.open(`https://wa.me/${waTarget}?text=${encodeURIComponent(pesanReset)}`, '_blank');
+          window.open(`https://wa.me/${waTarget}?text=${encodeURIComponent(pesanReset)}`, '_blank', 'noopener,noreferrer');
         }
 
         setTimeout(() => {
@@ -270,57 +320,88 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
     });
   };
 
-  // --- AKSI BERITA ---
+  // --- AKSI BERITA (SINKRON SUPABASE) ---
   const openBeritaModal = (item: any = null) => {
     if (item) {
       setEditingBeritaId(item.id);
-      setBeritaJudul(item.judul);
+      setBeritaJudul(item.judul || '');
+      setBeritaSlug(item.slug || '');
+      setBeritaKategori(item.kategori || 'Berita Kegiatan');
       setBeritaRingkasan(item.ringkasan || '');
-      setBeritaStatus(item.status);
+      setBeritaIsi(item.isi || item.konten || '');
+      setBeritaCoverUrl(item.cover_url || item.gambar || '');
+      setBeritaCaption(item.caption_gambar || '');
+      setBeritaPenulis(item.penulis || 'Redaksi Perpustakaan');
+      setBeritaTags(item.tags || '');
+      setBeritaIsHeadline(Boolean(item.is_headline));
+      setBeritaTanggalTerbit(item.tanggal_terbit || new Date().toISOString().split('T')[0]);
+      setBeritaStatus(item.status === 'Draft' ? 'Draft' : 'Publikasi');
     } else {
       setEditingBeritaId(null);
       setBeritaJudul('');
+      setBeritaSlug('');
+      setBeritaKategori('Berita Kegiatan');
       setBeritaRingkasan('');
+      setBeritaIsi('');
+      setBeritaCoverUrl('');
+      setBeritaCaption('');
+      setBeritaPenulis('Redaksi Perpustakaan');
+      setBeritaTags('');
+      setBeritaIsHeadline(false);
+      setBeritaTanggalTerbit(new Date().toISOString().split('T')[0]);
       setBeritaStatus('Publikasi');
     }
     setIsBeritaModalOpen(true);
   };
 
-  const handleSaveBerita = (e: React.FormEvent) => {
+  const handleSaveBerita = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!beritaJudul.trim()) return;
 
-    const todayStr = new Date().toLocaleDateString('id-ID', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
+    const autoSlug =
+      beritaSlug.trim() ||
+      beritaJudul
+        .toLowerCase()
+        .replace(/[^a-z0-9\s-]/g, '')
+        .trim()
+        .replace(/\s+/g, '-') +
+        '-' +
+        Date.now().toString().slice(-4);
 
-    if (editingBeritaId) {
-      setDataBerita((prev) =>
-        prev.map((b) =>
-          b.id === editingBeritaId
-            ? { ...b, judul: beritaJudul.trim(), ringkasan: beritaRingkasan.trim(), status: beritaStatus }
-            : b
-        )
-      );
-    } else {
-      setDataBerita((prev) => [
-        {
-          id: Date.now(),
-          judul: beritaJudul.trim(),
-          ringkasan: beritaRingkasan.trim(),
-          tanggal: todayStr,
-          status: beritaStatus,
-        },
-        ...prev,
-      ]);
+    const payload = {
+      judul: beritaJudul.trim(),
+      slug: autoSlug,
+      kategori: beritaKategori,
+      ringkasan: beritaRingkasan.trim(),
+      isi: beritaIsi.trim(),
+      cover_url: beritaCoverUrl.trim() || null,
+      caption_gambar: beritaCaption.trim() || null,
+      penulis: beritaPenulis.trim() || 'Redaksi Perpustakaan',
+      tags: beritaTags.trim() || null,
+      is_headline: beritaIsHeadline,
+      status: beritaStatus,
+      tanggal_terbit: beritaTanggalTerbit,
+    };
+
+    const { error } = editingBeritaId
+      ? await supabase.from('berita').update(payload).eq('id', editingBeritaId)
+      : await supabase.from('berita').insert([payload]);
+
+    if (error) {
+      showModal({
+        type: 'alert',
+        title: 'Gagal Menyimpan Berita',
+        message: error.message,
+      });
+      return;
     }
+
     setIsBeritaModalOpen(false);
+    await fetchBeritaFromDB();
     showModal({
       type: 'alert',
       title: editingBeritaId ? 'Berita Diperbarui' : 'Berita Diterbitkan',
-      message: `Artikel "${beritaJudul.trim()}" berhasil disimpan.`,
+      message: `Artikel "${beritaJudul.trim()}" berhasil disimpan ke database Supabase.`,
     });
   };
 
@@ -329,8 +410,9 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
       type: 'confirm',
       title: 'Hapus Berita',
       message: 'Yakin ingin menghapus berita ini secara permanen dari halaman publik?',
-      onConfirm: () => {
-        setDataBerita(prev => prev.filter(item => item.id !== id));
+      onConfirm: async () => {
+        await supabase.from('berita').delete().eq('id', id);
+        await fetchBeritaFromDB();
       }
     });
   };
@@ -353,6 +435,14 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
         runningText: showRunningText ? webRunningText : '',
       });
     }
+
+    // Simpan pengaturan pop-up informasi beranda
+    try {
+      localStorage.setItem(
+        'portal_popup_info',
+        JSON.stringify({ aktif: popupAktif, judul: popupJudul, isi: popupIsi })
+      );
+    } catch {}
 
     // Simpan permanen ke Supabase web_settings
     await supabase.from('web_settings').upsert({
@@ -378,7 +468,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
     showModal({
       type: 'alert',
       title: 'Pengaturan Portal Tersimpan',
-      message: 'Seluruh perubahan identitas, tampilan beranda, kontak, dan konfigurasi portal publik telah berhasil disimpan ke database!'
+      message: 'Seluruh perubahan identitas, tampilan beranda, pop-up informasi, kontak, dan konfigurasi portal publik telah berhasil disimpan!'
     });
   };
 
@@ -442,26 +532,26 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
               {modal.type === 'confirm' && <AlertTriangle className="w-6 h-6 text-amber-500" />}
               <h3 className="text-lg font-bold text-slate-900">{modal.title}</h3>
             </div>
-            
+
             <p className="text-slate-600 text-sm mb-6 leading-relaxed whitespace-pre-line">{modal.message}</p>
 
             <div className="flex justify-end gap-3">
               {modal.type !== 'alert' && (
-                <button 
+                <button
                   onClick={closeModal}
                   className="px-4 py-2 text-sm font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
                 >
                   Batal
                 </button>
               )}
-              <button 
+              <button
                 onClick={() => {
                   closeModal();
                   if (modal.onConfirm) modal.onConfirm();
                 }}
                 className={`px-4 py-2 text-sm font-bold text-white rounded-xl transition-colors cursor-pointer ${
-                  modal.type === 'confirm' && modal.title.includes('Hapus') 
-                    ? 'bg-red-600 hover:bg-red-700' 
+                  modal.type === 'confirm' && modal.title.includes('Hapus')
+                    ? 'bg-red-600 hover:bg-red-700'
                     : 'bg-purple-600 hover:bg-purple-700'
                 }`}
               >
@@ -541,7 +631,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                 </span>
                 <ul className="space-y-1.5 text-slate-700 list-disc pl-4">
                   <li>Mengelola publikasi <strong>Berita & Artikel</strong> kegiatan di halaman depan website.</li>
-                  <li>Mengatur identitas, tema warna, banner beranda, pengumuman berjalan, & kontak portal.</li>
+                  <li>Mengatur identitas, tema warna, banner beranda, pop-up informasi, pengumuman berjalan, & kontak portal.</li>
                   <li>Membuat akun operator <strong>Petugas Perpustakaan</strong> dan mengirim kredensial via WhatsApp.</li>
                 </ul>
               </div>
@@ -570,17 +660,22 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                 </button>
               </div>
               <div className="divide-y divide-slate-100">
-                {dataBerita.map((item) => (
+                {dataBerita.slice(0, 5).map((item) => (
                   <div key={item.id} className="p-4 flex items-center justify-between">
                     <div>
                       <p className="font-bold text-slate-900 text-xs">{item.judul}</p>
-                      <p className="text-[11px] text-slate-500">{item.tanggal}</p>
+                      <p className="text-[11px] text-slate-500">{item.tanggal_terbit || item.tanggal || '-'}</p>
                     </div>
                     <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${item.status === 'Publikasi' ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-600'}`}>
-                      {item.status}
+                      {item.status || 'Publikasi'}
                     </span>
                   </div>
                 ))}
+                {dataBerita.length === 0 && (
+                  <div className="p-6 text-center text-xs text-slate-400">
+                    Belum ada berita di database Supabase.
+                  </div>
+                )}
               </div>
             </div>
 
@@ -644,7 +739,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                 </thead>
                 <tbody>
                   {dataPetugas.length === 0 ? (
-                     <tr><td colSpan={5} className="px-6 py-8 text-center text-slate-400">Belum ada akun petugas terdaftar.</td></tr>
+                    <tr><td colSpan={5} className="px-6 py-8 text-center text-slate-400">Belum ada akun petugas terdaftar.</td></tr>
                   ) : (
                     dataPetugas.map((item) => (
                       <tr key={item.id} className="border-b border-slate-100 hover:bg-slate-50">
@@ -684,14 +779,14 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
       )}
 
       {/* ================================================================= */}
-      {/* 2. VIEW: KELOLA BERITA & ARTIKEL                                  */}
+      {/* 2. VIEW: KELOLA BERITA & ARTIKEL (CMS SUPABASE)                   */}
       {/* ================================================================= */}
       {activeMenu === 'berita' && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
             <div>
               <h2 className="text-xl font-extrabold text-slate-900">Kelola Berita & Informasi Publik</h2>
-              <p className="text-xs text-slate-500">Publikasikan kabar kegiatan literasi dan pengumuman resmi di portal publik.</p>
+              <p className="text-xs text-slate-500">Publikasikan kabar kegiatan literasi dan pengumuman resmi langsung ke database Supabase.</p>
             </div>
             <button
               onClick={() => openBeritaModal()}
@@ -706,42 +801,59 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                 <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
                   <tr>
                     <th className="px-6 py-4 font-bold">Judul Artikel</th>
+                    <th className="px-6 py-4 font-bold">Kategori</th>
                     <th className="px-6 py-4 font-bold">Tanggal</th>
                     <th className="px-6 py-4 font-bold">Status</th>
                     <th className="px-6 py-4 font-bold text-center">Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {dataBerita.map((item) => (
-                    <tr key={item.id} className="border-b border-slate-100 hover:bg-slate-50">
-                      <td className="px-6 py-4">
-                        <p className="font-bold text-slate-900">{item.judul}</p>
-                        {item.ringkasan && <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{item.ringkasan}</p>}
-                      </td>
-                      <td className="px-6 py-4">{item.tanggal}</td>
-                      <td className="px-6 py-4">
-                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold ${item.status === 'Publikasi' ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-600'}`}>
-                          {item.status}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 flex items-center justify-center gap-2">
-                        <button
-                          onClick={() => openBeritaModal(item)}
-                          className="p-2 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg cursor-pointer"
-                          title="Edit Berita"
-                        >
-                          <Edit className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => aksiHapusBerita(item.id)}
-                          className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer"
-                          title="Hapus Berita"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                  {dataBerita.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-6 py-10 text-center text-slate-400">
+                        Belum ada berita di database. Klik <strong>Tulis Berita Baru</strong> untuk mulai menerbitkan.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    dataBerita.map((item) => (
+                      <tr key={item.id} className="border-b border-slate-100 hover:bg-slate-50">
+                        <td className="px-6 py-4">
+                          <div className="flex items-center gap-2">
+                            <p className="font-bold text-slate-900">{item.judul}</p>
+                            {item.is_headline && (
+                              <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
+                                Headline
+                              </span>
+                            )}
+                          </div>
+                          {item.ringkasan && <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{item.ringkasan}</p>}
+                        </td>
+                        <td className="px-6 py-4 font-medium">{item.kategori || 'Berita Kegiatan'}</td>
+                        <td className="px-6 py-4">{item.tanggal_terbit || item.tanggal || '-'}</td>
+                        <td className="px-6 py-4">
+                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold ${item.status === 'Publikasi' ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-600'}`}>
+                            {item.status || 'Publikasi'}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 flex items-center justify-center gap-2">
+                          <button
+                            onClick={() => openBeritaModal(item)}
+                            className="p-2 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg cursor-pointer"
+                            title="Edit Berita"
+                          >
+                            <Edit className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => aksiHapusBerita(item.id)}
+                            className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer"
+                            title="Hapus Berita"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -757,7 +869,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-xl font-extrabold text-slate-900">Pengaturan Lengkap Portal Website</h2>
-              <p className="text-xs text-slate-500">Kustomisasi identitas instansi, warna tema, banner beranda, pengumuman berjalan, hingga kontak publik.</p>
+              <p className="text-xs text-slate-500">Kustomisasi identitas instansi, warna tema, banner beranda, pop-up informasi, pengumuman berjalan, hingga kontak publik.</p>
             </div>
             <button
               type="button"
@@ -787,7 +899,7 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                     activeSettingsTab === 'tampilan' ? 'border-purple-600 text-purple-700 bg-white' : 'border-transparent text-slate-500 hover:text-slate-800'
                   }`}
                 >
-                  <ImageIcon className="w-4 h-4" /> Banner & Pengumuman
+                  <ImageIcon className="w-4 h-4" /> Banner & Pop-up
                 </button>
                 <button
                   type="button"
@@ -912,6 +1024,37 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
                         value={webRunningText}
                         onChange={(e) => setWebRunningText(e.target.value)}
                         className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600 disabled:opacity-50"
+                      />
+                    </div>
+
+                    <div className="pt-4 border-t border-slate-100 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <label className="block text-xs font-bold text-slate-700">Pop-up Informasi Beranda</label>
+                        <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={popupAktif}
+                            onChange={(e) => setPopupAktif(e.target.checked)}
+                            className="w-4 h-4 accent-purple-600 rounded cursor-pointer"
+                          />
+                          Aktifkan Pop-up
+                        </label>
+                      </div>
+                      <input
+                        type="text"
+                        disabled={!popupAktif}
+                        value={popupJudul}
+                        onChange={(e) => setPopupJudul(e.target.value)}
+                        placeholder="Judul pop-up informasi..."
+                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold disabled:opacity-50"
+                      />
+                      <textarea
+                        rows={3}
+                        disabled={!popupAktif}
+                        value={popupIsi}
+                        onChange={(e) => setPopupIsi(e.target.value)}
+                        placeholder="Isi pesan pop-up yang tampil saat halaman dibuka..."
+                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs disabled:opacity-50"
                       />
                     </div>
                   </div>
@@ -1183,11 +1326,11 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
       )}
 
       {/* ================================================================= */}
-      {/* MODAL TULIS / EDIT BERITA                                         */}
+      {/* MODAL TULIS / EDIT BERITA (CMS LENGKAP SUPABASE)                  */}
       {/* ================================================================= */}
       {isBeritaModalOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full p-6 relative border border-slate-100">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 relative border border-slate-100">
             <button
               onClick={() => setIsBeritaModalOpen(false)}
               className="absolute top-5 right-5 text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 cursor-pointer"
@@ -1197,49 +1340,164 @@ export default function PanelAdmin({ activeMenu = 'ringkasan-admin', onNavigateM
             <div className="flex items-center gap-2 mb-1">
               <Newspaper className="w-5 h-5 text-purple-600" />
               <h3 className="text-lg font-extrabold text-slate-900">
-                {editingBeritaId ? 'Edit Artikel Berita' : 'Tulis Berita Baru'}
+                {editingBeritaId ? 'Edit Artikel Berita' : 'Editor Berita Baru (CMS)'}
               </h3>
             </div>
-            <p className="text-xs text-slate-500 mb-4">Artikel berstatus Publikasi akan tampil di halaman depan portal literasi.</p>
-            <form onSubmit={handleSaveBerita} className="space-y-3">
+            <p className="text-xs text-slate-500 mb-4">Tersimpan langsung ke tabel berita Supabase dan tayang di portal publik.</p>
+
+            <form onSubmit={handleSaveBerita} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Judul Berita *</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Judul Berita (Headline) *</label>
                 <input
                   type="text"
                   required
                   value={beritaJudul}
-                  onChange={(e) => setBeritaJudul(e.target.value)}
-                  placeholder="Masukkan judul berita atau pengumuman..."
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setBeritaJudul(val);
+                    if (!editingBeritaId) {
+                      setBeritaSlug(
+                        val.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-')
+                      );
+                    }
+                  }}
+                  placeholder="Masukkan judul berita..."
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:border-purple-600"
                 />
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Kategori</label>
+                  <select
+                    value={beritaKategori}
+                    onChange={(e) => setBeritaKategori(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold"
+                  >
+                    <option value="Berita Kegiatan">Berita Kegiatan</option>
+                    <option value="Pengumuman">Pengumuman</option>
+                    <option value="Artikel Literasi">Artikel Literasi</option>
+                    <option value="Program & Layanan">Program & Layanan</option>
+                    <option value="Edukasi">Edukasi</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Tanggal Terbit</label>
+                  <input
+                    type="date"
+                    value={beritaTanggalTerbit}
+                    onChange={(e) => setBeritaTanggalTerbit(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">URL Gambar Cover</label>
+                  <input
+                    type="url"
+                    value={beritaCoverUrl}
+                    onChange={(e) => setBeritaCoverUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Caption / Kredit Foto</label>
+                  <input
+                    type="text"
+                    value={beritaCaption}
+                    onChange={(e) => setBeritaCaption(e.target.value)}
+                    placeholder="Foto: Humas Dispusip Bone Bolango"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                  />
+                </div>
+              </div>
+
+              {beritaCoverUrl && (
+                <img
+                  src={beritaCoverUrl}
+                  alt="Preview"
+                  className="w-full h-36 object-cover rounded-xl border border-slate-200"
+                  onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
+                />
+              )}
+
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Ringkasan / Isi Berita *</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Lead / Ringkasan Singkat *</label>
                 <textarea
-                  rows={4}
+                  rows={2}
                   required
                   value={beritaRingkasan}
                   onChange={(e) => setBeritaRingkasan(e.target.value)}
-                  placeholder="Tuliskan isi singkat berita kegiatan..."
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-purple-600"
+                  placeholder="Tampil sebagai cuplikan di kartu berita..."
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
                 />
               </div>
+
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Status Publikasi</label>
-                <select
-                  value={beritaStatus}
-                  onChange={(e) => setBeritaStatus(e.target.value as 'Publikasi' | 'Draft')}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold outline-none"
-                >
-                  <option value="Publikasi">Publikasi (Tampil di Portal)</option>
-                  <option value="Draft">Draft (Simpan Sementara)</option>
-                </select>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Isi Berita Lengkap *</label>
+                <textarea
+                  rows={6}
+                  required
+                  value={beritaIsi}
+                  onChange={(e) => setBeritaIsi(e.target.value)}
+                  placeholder="Tuliskan isi artikel berita secara lengkap..."
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                />
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Penulis / Redaktur</label>
+                  <input
+                    type="text"
+                    value={beritaPenulis}
+                    onChange={(e) => setBeritaPenulis(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Tags (pisahkan dengan koma)</label>
+                  <input
+                    type="text"
+                    value={beritaTags}
+                    onChange={(e) => setBeritaTags(e.target.value)}
+                    placeholder="literasi, bonebolango, perpustakaan"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center pt-2 border-t border-slate-100">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Status Publikasi</label>
+                  <select
+                    value={beritaStatus}
+                    onChange={(e) => setBeritaStatus(e.target.value as 'Publikasi' | 'Draft')}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold"
+                  >
+                    <option value="Publikasi">Publikasi (Tampil di Portal)</option>
+                    <option value="Draft">Draft (Simpan Sementara)</option>
+                  </select>
+                </div>
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer pt-5">
+                  <input
+                    type="checkbox"
+                    checked={beritaIsHeadline}
+                    onChange={(e) => setBeritaIsHeadline(e.target.checked)}
+                    className="w-4 h-4 accent-purple-600 rounded cursor-pointer"
+                  />
+                  Jadikan Berita Utama (Headline)
+                </label>
+              </div>
+
               <button
                 type="submit"
                 className="w-full py-3 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-xl shadow-md mt-2 cursor-pointer"
               >
-                {editingBeritaId ? 'Simpan Perubahan Berita' : 'Terbitkan Berita'}
+                {editingBeritaId ? 'Simpan Perubahan Berita' : 'Terbitkan Berita ke Portal'}
               </button>
             </form>
           </div>

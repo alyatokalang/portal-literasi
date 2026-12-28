@@ -1,234 +1,294 @@
-import { 
-  Building2, Target, BookOpen, Users, 
-  MapPin, Library, MonitorSmartphone, Truck,
-  BookMarked
+import {
+  BarChart3, Library, BookOpen, BookCopy, Users, ShieldCheck,
+  AlertTriangle, Truck, TrendingUp, Layers, CheckCircle2
 } from 'lucide-react';
+import { INFOGRAFIS_DATA } from '../data/infografisData';
 
 export default function TentangKami() {
+  const {
+    judul, periode, sumber, kabid, ringkasan, sebaran,
+    npp, klasifikasiDDC, layanan2025, layanan2026, intisari
+  } = INFOGRAFIS_DATA;
+
+  const maxPemustaka = Math.max(layanan2025.total, layanan2026.total);
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans pb-20">
-      
-      {/* 1. HEADER & TAGLINE */}
-      <section className="pt-12 pb-8 bg-slate-50">
+      {/* HEADER INFOGRAFIS */}
+      <section className="pt-12 pb-8">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="bg-slate-900 rounded-3xl p-8 md:p-12 text-center text-white shadow-lg relative overflow-hidden">
-            <div className="relative z-10">
-              <Building2 className="w-12 h-12 text-amber-400 mx-auto mb-4" />
-              <h1 className="text-3xl md:text-4xl font-extrabold mb-3">Dinas Perpustakaan & Kearsipan</h1>
-              <p className="text-slate-300 text-sm md:text-base max-w-2xl mx-auto leading-relaxed">
-                Mewujudkan Masyarakat Bone Bolango yang Cerdas, Literat, dan Berdaya Saing melalui akses informasi tanpa batas.
-              </p>
-            </div>
-            {/* Background aksen dekoratif */}
-            <div className="absolute top-0 right-0 -mt-10 -mr-10 w-40 h-40 bg-white/5 rounded-full blur-2xl"></div>
-            <div className="absolute bottom-0 left-0 -mb-10 -ml-10 w-40 h-40 bg-blue-500/10 rounded-full blur-2xl"></div>
-          </div>
-        </div>
-      </section>
-
-      {/* 2. SAMBUTAN & PROFIL KEPALA DINAS */}
-      <section className="py-10">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="bg-white rounded-3xl p-8 md:p-10 border border-slate-200 shadow-sm flex flex-col md:flex-row gap-8 items-center">
-            <div className="w-full md:w-1/3 flex justify-center">
-              <div className="w-48 h-48 md:w-56 md:h-56 rounded-full overflow-hidden border-4 border-slate-100 shadow-md">
-                <img 
-                  src="https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&q=80&w=400" 
-                  alt="Kepala Dinas" 
-                  className="w-full h-full object-cover"
-                />
+          <div className="bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 rounded-3xl p-8 md:p-12 text-white shadow-xl relative overflow-hidden">
+            <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+              <div>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-amber-300 bg-amber-400/10 border border-amber-400/30 px-3 py-1 rounded-full mb-3">
+                  <BarChart3 className="w-3.5 h-3.5" /> Infografis Data Literasi • {periode}
+                </span>
+                <h1 className="text-3xl md:text-4xl font-extrabold mb-2">{judul}</h1>
+                <p className="text-slate-300 text-xs md:text-sm max-w-2xl leading-relaxed">
+                  Disusun berdasarkan {sumber} ({kabid}).
+                </p>
+              </div>
+              <div className="bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl p-4 text-center shrink-0 min-w-[160px]">
+                <p className="text-[11px] text-slate-300 uppercase font-bold tracking-wider">Total Unit</p>
+                <p className="text-4xl font-extrabold text-amber-400 mt-1">
+                  {ringkasan.totalPerpustakaan}
+                </p>
+                <p className="text-[11px] text-slate-300 mt-0.5">Perpustakaan Terdata</p>
               </div>
             </div>
-            <div className="w-full md:w-2/3 text-center md:text-left">
-              <div className="inline-block bg-blue-50 text-blue-700 px-3 py-1 rounded-full text-xs font-bold mb-4">Sambutan Kepala Dinas</div>
-              <h2 className="text-2xl font-bold text-[#0f172a] mb-2">Mesalina Vivi Saputra, SE, M.Si</h2>
-              <p className="text-slate-600 leading-relaxed italic mb-4">
-                "Selamat datang di Portal Literasi Bone Bolango. Kami terus berkomitmen untuk menghadirkan bahan bacaan berkualitas dan layanan digital yang mudah diakses oleh seluruh lapisan masyarakat. Mari jadikan membaca sebagai budaya untuk membangun generasi Bone Bolango yang unggul dan berprestasi."
-              </p>
-            </div>
           </div>
         </div>
       </section>
 
-      {/* 3. STATISTIK & PENCAPAIAN */}
-      <section className="py-10 bg-slate-900 text-white mt-4">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-center divide-y md:divide-y-0 md:divide-x divide-slate-700">
-            <div className="p-4">
-              <div className="flex justify-center mb-3"><BookMarked className="w-8 h-8 text-amber-400" /></div>
-              <h3 className="text-4xl font-extrabold mb-1">15.420+</h3>
-              <p className="text-slate-400 text-sm font-medium">Total Koleksi Buku Fisik</p>
-            </div>
-            <div className="p-4">
-              <div className="flex justify-center mb-3"><MonitorSmartphone className="w-8 h-8 text-blue-400" /></div>
-              <h3 className="text-4xl font-extrabold mb-1">2.850+</h3>
-              <p className="text-slate-400 text-sm font-medium">Koleksi E-Book Digital</p>
-            </div>
-            <div className="p-4">
-              <div className="flex justify-center mb-3"><Users className="w-8 h-8 text-emerald-400" /></div>
-              <h3 className="text-4xl font-extrabold mb-1">24.500+</h3>
-              <p className="text-slate-400 text-sm font-medium">Pengunjung Tahunan</p>
-            </div>
+      {/* 01. RINGKASAN UTAMA */}
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 w-full mb-10">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <Library className="w-6 h-6 text-blue-600 mb-3" />
+            <p className="text-xs font-bold text-slate-500">Jumlah Perpustakaan</p>
+            <p className="text-3xl font-extrabold text-slate-900 mt-1">
+              {ringkasan.totalPerpustakaan.toLocaleString('id-ID')}
+            </p>
+            <p className="text-[11px] text-slate-400 mt-1">Unit perpustakaan</p>
           </div>
-        </div>
-      </section>
 
-      {/* 4. VISI & MISI */}
-      <section className="py-12">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 grid md:grid-cols-2 gap-8">
-          <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-3 mb-6">
-              <div className="p-3 bg-amber-100 rounded-xl text-amber-600"><Target className="w-6 h-6"/></div>
-              <h3 className="text-xl font-bold text-[#0f172a]">Visi Kami</h3>
-            </div>
-            <p className="text-slate-600 leading-relaxed font-medium">
-              "Terwujudnya penyelenggaraan perpustakaan dan kearsipan yang inovatif, inklusif, dan berbasis digital untuk mendukung masyarakat Bone Bolango yang Cerdas, Literat, dan Berdaya Saing."
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <BookOpen className="w-6 h-6 text-emerald-600 mb-3" />
+            <p className="text-xs font-bold text-slate-500">Judul Koleksi</p>
+            <p className="text-3xl font-extrabold text-slate-900 mt-1">
+              {ringkasan.totalJudul.toLocaleString('id-ID')}
+            </p>
+            <p className="text-[11px] text-slate-400 mt-1">Judul tercatat</p>
+          </div>
+
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <BookCopy className="w-6 h-6 text-amber-600 mb-3" />
+            <p className="text-xs font-bold text-slate-500">Eksemplar Tercetak</p>
+            <p className="text-3xl font-extrabold text-slate-900 mt-1">
+              {ringkasan.totalEksemplar.toLocaleString('id-ID')}
+            </p>
+            <p className="text-[11px] text-slate-400 mt-1">
+              Rata-rata {ringkasan.rataRataEksemplarPerJudul} eksemplar/judul
             </p>
           </div>
-          <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-3 mb-6">
-              <div className="p-3 bg-blue-100 rounded-xl text-blue-600"><Target className="w-6 h-6"/></div>
-              <h3 className="text-xl font-bold text-[#0f172a]">Misi Kami</h3>
-            </div>
-            <ul className="space-y-3 text-slate-600 text-sm">
-              <li className="flex items-start gap-2">
-                <span className="text-blue-500 font-bold mt-0.5">•</span>
-                <span>Meningkatkan akses dan kualitas layanan perpustakaan bagi seluruh lapisan masyarakat.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="text-blue-500 font-bold mt-0.5">•</span>
-                <span>Mengembangkan koleksi bahan bacaan cetak dan digital secara berkelanjutan.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="text-blue-500 font-bold mt-0.5">•</span>
-                <span>Membangun sinergi pengembangan literasi di tingkat kecamatan hingga desa.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="text-blue-500 font-bold mt-0.5">•</span>
-                <span>Melestarikan khazanah arsip dan sejarah lokal daerah.</span>
-              </li>
-            </ul>
+
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <Users className="w-6 h-6 text-violet-600 mb-3" />
+            <p className="text-xs font-bold text-slate-500">Pemustaka 2026 (Okt)</p>
+            <p className="text-3xl font-extrabold text-slate-900 mt-1">
+              {layanan2026.total.toLocaleString('id-ID')}
+            </p>
+            <p className="text-[11px] text-emerald-600 font-bold mt-1">
+              +{layanan2026.selisihDari2025} (+{layanan2026.persenSelisih}%) vs 2025
+            </p>
           </div>
         </div>
       </section>
 
-      {/* 5. FASILITAS & LAYANAN UTAMA */}
-      <section className="py-8">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-          <h2 className="text-2xl font-bold text-center text-[#0f172a] mb-10">Fasilitas & Layanan Utama</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm text-center">
-              <BookOpen className="w-10 h-10 text-amber-500 mx-auto mb-4" />
-              <h4 className="font-bold text-slate-800 mb-2">Ruang Baca & Referensi</h4>
-              <p className="text-xs text-slate-500">Area baca nyaman dengan koleksi buku fisik terlengkap dan ruang diskusi terbuka.</p>
-            </div>
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm text-center">
-              <MonitorSmartphone className="w-10 h-10 text-blue-500 mx-auto mb-4" />
-              <h4 className="font-bold text-slate-800 mb-2">Pojok Baca Digital (POCADI)</h4>
-              <p className="text-xs text-slate-500">Fasilitas komputer dan tablet dengan akses internet gratis untuk membaca e-book.</p>
-            </div>
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm text-center">
-              <Truck className="w-10 h-10 text-emerald-500 mx-auto mb-4" />
-              <h4 className="font-bold text-slate-800 mb-2">Perpustakaan Keliling</h4>
-              <p className="text-xs text-slate-500">Armada mobil yang rutin menjangkau sekolah dan desa-desa di pelosok Bone Bolango.</p>
-            </div>
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm text-center">
-              <Users className="w-10 h-10 text-purple-500 mx-auto mb-4" />
-              <h4 className="font-bold text-slate-800 mb-2">Area Ramah Anak (Kids Corner)</h4>
-              <p className="text-xs text-slate-500">Ruangan khusus anak dengan buku dongeng, permainan edukatif, dan area mewarnai.</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 6. STRUKTUR ORGANISASI (Bentuk List Sederhana) */}
-      <section className="py-12 bg-white border-y border-slate-200 mt-8">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <h2 className="text-2xl font-bold text-[#0f172a] mb-8">Struktur Organisasi</h2>
-          <div className="max-w-3xl mx-auto bg-slate-50 rounded-2xl p-6 border border-slate-200">
-            <div className="mb-4 pb-4 border-b border-slate-300">
-              <span className="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-1">Pimpinan</span>
-              <span className="font-bold text-lg text-slate-800">Kepala Dinas Perpustakaan & Kearsipan</span>
-            </div>
-            <div className="mb-6 pb-4 border-b border-slate-300">
-              <span className="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-1">Sekretariat</span>
-              <span className="font-bold text-slate-800">Sekretaris Dinas</span>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-                <span className="font-bold text-blue-700">Bidang Perpustakaan</span>
-                <ul className="text-xs text-slate-600 mt-2 space-y-1">
-                  <li>- Seksi Layanan & Otomasi</li>
-                  <li>- Seksi Pengembangan Koleksi</li>
-                </ul>
+      {/* 02. SEBARAN PERPUSTAKAAN & 03. KEPEMILIKAN NPP */}
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 w-full grid lg:grid-cols-2 gap-6 mb-10">
+        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
+          <h2 className="text-lg font-extrabold text-slate-900 mb-1">
+            Sebaran 390 Perpustakaan
+          </h2>
+          <p className="text-xs text-slate-500 mb-6">Komposisi empat kelompok utama di Kabupaten Bone Bolango.</p>
+          <div className="space-y-4">
+            {sebaran.map((item) => (
+              <div key={item.kelompok}>
+                <div className="flex justify-between text-xs font-bold mb-1.5">
+                  <span className="text-slate-700">{item.kelompok}</span>
+                  <span className="text-slate-900">
+                    {item.jumlah} unit ({item.persen}%)
+                  </span>
+                </div>
+                <div className="w-full h-3.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-700"
+                    style={{ width: `${item.persen}%`, backgroundColor: item.warna }}
+                  />
+                </div>
               </div>
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-                <span className="font-bold text-amber-700">Bidang Kearsipan</span>
-                <ul className="text-xs text-slate-600 mt-2 space-y-1">
-                  <li>- Seksi Pengelolaan Arsip Dinamis</li>
-                  <li>- Seksi Akuisisi & Preservasi Arsip</li>
-                </ul>
+            ))}
+          </div>
+        </div>
+
+        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <div className="flex items-center gap-2 mb-1">
+              <ShieldCheck className="w-5 h-5 text-emerald-600" />
+              <h2 className="text-lg font-extrabold text-slate-900">
+                Kepemilikan NPP (Nomor Pokok Perpustakaan)
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500 mb-6">
+              Status pendataan NPP dari total {ringkasan.totalPerpustakaan} unit perpustakaan.
+            </p>
+
+            <div className="grid grid-cols-2 gap-4 mb-6">
+              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
+                <p className="text-xs font-bold text-emerald-700">Sudah Ber-NPP</p>
+                <p className="text-3xl font-extrabold text-emerald-900 mt-1">{npp.sudah}</p>
+                <p className="text-xs font-semibold text-emerald-600 mt-0.5">{npp.sudahPersen}%</p>
+              </div>
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-center">
+                <p className="text-xs font-bold text-amber-700">Belum Ber-NPP</p>
+                <p className="text-3xl font-extrabold text-amber-900 mt-1">{npp.belum}</p>
+                <p className="text-xs font-semibold text-amber-600 mt-0.5">{npp.belumPersen}%</p>
               </div>
             </div>
           </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5 text-[11px] text-slate-600">
+            <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+            <span><strong>Catatan validasi:</strong> {npp.catatanValidasi}</span>
+          </div>
         </div>
       </section>
 
-      {/* 7. LOKASI & DAFTAR UNIT PERPUSTAKAAN */}
-      <section className="py-12">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="bg-white rounded-3xl p-8 border border-slate-200 shadow-sm">
-            <div className="mb-8 border-b border-slate-100 pb-4">
-              <h3 className="text-xl font-bold text-[#0f172a]">Lokasi & Daftar Unit Perpustakaan Daerah</h3>
-              <p className="text-sm text-slate-500 mt-1">Jaringan perpustakaan pusat, kecamatan, hingga sudut baca desa di Kabupaten Bone Bolango.</p>
+      {/* 04. LAYANAN PEMUSTAKA 2025 vs 2026 */}
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 w-full grid lg:grid-cols-3 gap-6 mb-10">
+        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
+          <h3 className="text-sm font-extrabold text-slate-900 mb-1">Layanan Pemustaka 2025</h3>
+          <p className="text-[11px] text-slate-500 mb-4">Januari–Desember 2025 (Sirkulasi & Pusteling)</p>
+          <p className="text-3xl font-extrabold text-blue-900 mb-4">
+            {layanan2025.total.toLocaleString('id-ID')}
+          </p>
+          <div className="space-y-2 text-xs">
+            <div className="flex justify-between p-2.5 rounded-xl bg-blue-50 text-blue-900 font-bold">
+              <span>Laki-laki</span>
+              <span>{layanan2025.lakiLaki.toLocaleString('id-ID')} ({layanan2025.lakiLakiPersen}%)</span>
             </div>
+            <div className="flex justify-between p-2.5 rounded-xl bg-pink-50 text-pink-900 font-bold">
+              <span>Perempuan</span>
+              <span>{layanan2025.perempuan.toLocaleString('id-ID')} ({layanan2025.perempuanPersen}%)</span>
+            </div>
+            <p className="text-[11px] text-slate-400 pt-2">
+              Sumber: Aplikasi SIM ({layanan2025.aplikasiSIM.toLocaleString('id-ID')}) + buku pengunjung ({layanan2025.bukuPengunjung}).
+            </p>
+          </div>
+        </div>
 
-            {/* Lokasi Pusat */}
-            <div className="bg-blue-50 p-6 rounded-2xl border border-blue-100 mb-8">
-              <div className="flex items-start gap-3">
-                <MapPin className="w-6 h-6 text-blue-600 shrink-0 mt-1" />
-                <div>
-                  <h4 className="font-bold text-lg text-blue-900 mb-1">Perpustakaan Umum Daerah (Pusat)</h4>
-                  <p className="text-blue-800/80 text-sm mb-2">Jl. Nani Wartabone, Kompleks Perkantoran Pemda, Suwawa, Kab. Bone Bolango, Gorontalo 96511.</p>
-                  <p className="text-xs text-blue-700 font-medium">Menyediakan seluruh layanan utama, referensi lengkap, dan pusat digitalisasi data.</p>
+        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
+          <h3 className="text-sm font-extrabold text-slate-900 mb-1">Layanan Pemustaka 2026</h3>
+          <p className="text-[11px] text-slate-500 mb-4">{layanan2026.periode}</p>
+          <p className="text-3xl font-extrabold text-teal-700 mb-4">
+            {layanan2026.total.toLocaleString('id-ID')}
+          </p>
+          <div className="space-y-2 text-xs">
+            <div className="flex justify-between p-2.5 rounded-xl bg-teal-50 text-teal-900 font-bold">
+              <span>Luring (Langsung)</span>
+              <span>{layanan2026.luring.toLocaleString('id-ID')} ({layanan2026.luringPersen}%)</span>
+            </div>
+            <div className="flex justify-between p-2.5 rounded-xl bg-indigo-50 text-indigo-900 font-bold">
+              <span>Daring (Online)</span>
+              <span>{layanan2026.daring.toLocaleString('id-ID')} ({layanan2026.daringPersen}%)</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-slate-900 text-white p-6 rounded-3xl shadow-sm flex flex-col justify-between">
+          <div>
+            <div className="flex items-center gap-2 mb-3">
+              <TrendingUp className="w-5 h-5 text-emerald-400" />
+              <h3 className="text-sm font-extrabold">Perbandingan 2025 vs 2026</h3>
+            </div>
+            <div className="space-y-4 mt-4">
+              <div>
+                <div className="flex justify-between text-xs mb-1">
+                  <span className="text-slate-300">2025 (Penuh)</span>
+                  <span className="font-bold">{layanan2025.total.toLocaleString('id-ID')}</span>
+                </div>
+                <div className="w-full h-3 bg-slate-800 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-blue-500 rounded-full"
+                    style={{ width: `${(layanan2025.total / maxPemustaka) * 100}%` }}
+                  />
+                </div>
+              </div>
+              <div>
+                <div className="flex justify-between text-xs mb-1">
+                  <span className="text-slate-300">2026 (s.d. Okt)</span>
+                  <span className="font-bold">{layanan2026.total.toLocaleString('id-ID')}</span>
+                </div>
+                <div className="w-full h-3 bg-slate-800 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-400 rounded-full"
+                    style={{ width: `${(layanan2026.total / maxPemustaka) * 100}%` }}
+                  />
                 </div>
               </div>
             </div>
+          </div>
+          <p className="text-[11px] text-emerald-300 mt-6 pt-4 border-t border-slate-800">
+            Selisih tercatat: <strong>+{layanan2026.selisihDari2025} pemustaka</strong> (~{layanan2026.persenSelisih}% lebih tinggi dibanding total 2025).
+          </p>
+        </div>
+      </section>
 
-            {/* Grid Daftar Perpustakaan Cabang/Desa */}
-            <h4 className="font-bold text-slate-800 mb-4 flex items-center gap-2">
-              <Library className="w-5 h-5 text-slate-500" /> Unit Layanan Perpustakaan Lainnya
-            </h4>
-            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                <h5 className="font-bold text-slate-800 mb-1">Perpustakaan Kec. Kabila</h5>
-                <p className="text-xs text-slate-500">Layanan sirkulasi buku dasar & ruang baca warga.</p>
+      {/* 05. KLASIFIKASI DDC (STANDAR INLISLITE) */}
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 w-full mb-10">
+        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
+          <div className="flex items-center gap-2 mb-4">
+            <Layers className="w-5 h-5 text-blue-600" />
+            <h2 className="text-lg font-extrabold text-slate-900">
+              Peta Subjek Koleksi (Klasifikasi DDC / INLISLite)
+            </h2>
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {klasifikasiDDC.map((k) => (
+              <div key={k.kode} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <span className="inline-block text-[11px] font-extrabold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-md mb-1.5">
+                  {k.kode}
+                </span>
+                <p className="text-xs font-bold text-slate-800 leading-snug">{k.nama}</p>
               </div>
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                <h5 className="font-bold text-slate-800 mb-1">Perpustakaan Kec. Tapa</h5>
-                <p className="text-xs text-slate-500">Pojok literasi & buku referensi pendidikan.</p>
-              </div>
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                <h5 className="font-bold text-slate-800 mb-1">Sudut Baca Desa Bongo</h5>
-                <p className="text-xs text-slate-500">Buku bacaan ringan & majalah edukasi anak.</p>
-              </div>
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                <h5 className="font-bold text-slate-800 mb-1">Sudut Baca Desa Toto Utara</h5>
-                <p className="text-xs text-slate-500">Fokus pada literasi pertanian dan kewirausahaan.</p>
-              </div>
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                <h5 className="font-bold text-slate-800 mb-1">Mobil Keliling (Rute Timur)</h5>
-                <p className="text-xs text-slate-500">Beroperasi Selasa & Kamis di wilayah timur Bone Bolango.</p>
-              </div>
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                <h5 className="font-bold text-slate-800 mb-1">Mobil Keliling (Rute Barat)</h5>
-                <p className="text-xs text-slate-500">Beroperasi Senin & Rabu di wilayah barat Bone Bolango.</p>
-              </div>
-            </div>
+            ))}
           </div>
         </div>
       </section>
 
+      {/* 06. SLOT IPLM, KOMPOSIT & KUNJUNGAN PERPUSTAKAAN KELILING */}
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 w-full grid md:grid-cols-2 gap-6 mb-10">
+        <div className="bg-white p-6 rounded-3xl border border-dashed border-blue-300 shadow-sm">
+          <h3 className="text-base font-extrabold text-slate-900 mb-1">
+            Data IPLM & Indeks Komposit
+          </h3>
+          <p className="text-xs text-slate-500 leading-relaxed">
+            Slot ini siap diisi dengan angka resmi <strong>Indeks Pembangunan Literasi Masyarakat (IPLM)</strong> dan <strong>Data Komposit</strong> begitu dokumen angkanya tersedia dari Bidang Perpustakaan.
+          </p>
+        </div>
+
+        <div className="bg-white p-6 rounded-3xl border border-dashed border-emerald-300 shadow-sm flex items-start gap-3">
+          <Truck className="w-6 h-6 text-emerald-600 shrink-0 mt-0.5" />
+          <div>
+            <h3 className="text-base font-extrabold text-slate-900 mb-1">
+              Data Kunjungan Lapangan Perpustakaan Keliling
+            </h3>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Ringkasan hasil kunjungan lapangan armada mobil perpustakaan keliling (jumlah titik kunjungan, pengunjung, dan buku terbaca) akan terhubung otomatis dari inputan <strong>Panel Petugas</strong>.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 07. INTISARI STRATEGIS */}
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
+          <div className="flex items-center gap-2 mb-5">
+            <CheckCircle2 className="w-5 h-5 text-blue-600" />
+            <h2 className="text-lg font-extrabold text-slate-900">Arah Penguatan Layanan & Pendataan</h2>
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {intisari.map((p) => (
+              <div key={p.no} className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                <span className="text-xs font-extrabold text-blue-600">{p.no}</span>
+                <h4 className="font-bold text-sm text-slate-900 mt-1 mb-1">{p.judul}</h4>
+                <p className="text-xs text-slate-600 leading-relaxed">{p.deskripsi}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

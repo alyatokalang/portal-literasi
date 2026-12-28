@@ -4,7 +4,8 @@ import { useWebSettings } from '../context/WebSettingsContext';
 
 interface UserData {
   name: string;
-  role: 'admin' | 'petugas' | 'kontributor';
+  role: 'admin' | 'petugas' | 'kontributor' | 'pengelola_perpus';
+  username?: string;
 }
 
 interface NavbarProps {
@@ -15,12 +16,12 @@ interface NavbarProps {
   onGoToDashboard?: () => void;
 }
 
-export default function Navbar({ 
-  activeTab, 
-  setActiveTab, 
-  onOpenAuth, 
-  currentUser, 
-  onGoToDashboard 
+export default function Navbar({
+  activeTab,
+  setActiveTab,
+  onOpenAuth,
+  currentUser,
+  onGoToDashboard
 }: NavbarProps) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { settings } = useWebSettings();
@@ -29,14 +30,19 @@ export default function Navbar({
     { id: 'beranda', label: 'Beranda' },
     { id: 'katalog', label: 'Katalog Koleksi' },
     { id: 'berita', label: 'Berita' },
-    { id: 'tentang', label: 'Tentang Kami' },
+    { id: 'profil', label: 'Profil' },
+    { id: 'tentang', label: 'Infografis' },
   ];
+
+  const getRoleLabel = (role: UserData['role']) => {
+    if (role === 'pengelola_perpus') return 'Pengelola Perpus';
+    return role;
+  };
 
   return (
     <nav className="bg-white border-b border-slate-200 sticky top-0 z-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between h-16">
-          
           {/* Logo Section */}
           <div className="flex items-center gap-3 cursor-pointer" onClick={() => setActiveTab('beranda')}>
             <div className="p-2 rounded-xl" style={{ backgroundColor: settings.themeColor }}>
@@ -53,14 +59,14 @@ export default function Navbar({
           </div>
 
           {/* Desktop Navigation Links */}
-          <div className="hidden md:flex items-center space-x-8">
+          <div className="hidden md:flex items-center space-x-7">
             {navItems.map((item) => (
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
                 className={`text-xs font-bold transition-colors cursor-pointer ${
-                  activeTab === item.id 
-                    ? '' 
+                  activeTab === item.id
+                    ? ''
                     : 'text-slate-500 hover:text-slate-900'
                 }`}
                 style={activeTab === item.id ? { color: settings.themeColor } : undefined}
@@ -73,7 +79,7 @@ export default function Navbar({
           {/* Desktop Right Side (Auth / Profile Action) */}
           <div className="hidden md:flex items-center">
             {currentUser && onGoToDashboard ? (
-              <button 
+              <button
                 onClick={onGoToDashboard}
                 className="flex items-center gap-2 pl-3 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-full hover:bg-slate-100 transition-all cursor-pointer"
               >
@@ -82,12 +88,14 @@ export default function Navbar({
                 </div>
                 <div className="text-left flex flex-col">
                   <span className="text-[11px] font-extrabold text-slate-800 leading-none">{currentUser.name}</span>
-                  <span className="text-[9px] font-bold text-slate-500 uppercase mt-0.5 leading-none">{currentUser.role}</span>
+                  <span className="text-[9px] font-bold text-slate-500 uppercase mt-0.5 leading-none">
+                    {getRoleLabel(currentUser.role)}
+                  </span>
                 </div>
                 <LayoutDashboard className="w-4 h-4 text-slate-400 ml-2" />
               </button>
             ) : (
-              <button 
+              <button
                 onClick={onOpenAuth}
                 className="text-white px-5 py-2.5 rounded-xl text-xs font-bold transition-all shadow-sm hover:opacity-90 cursor-pointer"
                 style={{ backgroundColor: settings.themeColor }}
@@ -120,8 +128,8 @@ export default function Navbar({
                 setIsMobileMenuOpen(false);
               }}
               className={`block w-full text-left px-3 py-3 rounded-xl text-sm font-bold ${
-                activeTab === item.id 
-                  ? 'bg-slate-100' 
+                activeTab === item.id
+                  ? 'bg-slate-100'
                   : 'text-slate-600 hover:bg-slate-50'
               }`}
               style={activeTab === item.id ? { color: settings.themeColor } : undefined}
@@ -129,10 +137,10 @@ export default function Navbar({
               {item.label}
             </button>
           ))}
-          
+
           <div className="pt-4 mt-2 border-t border-slate-100">
             {currentUser && onGoToDashboard ? (
-              <button 
+              <button
                 onClick={() => {
                   onGoToDashboard();
                   setIsMobileMenuOpen(false);
@@ -145,13 +153,15 @@ export default function Navbar({
                   </div>
                   <div className="text-left flex flex-col">
                     <span className="text-xs font-extrabold text-slate-800">{currentUser.name}</span>
-                    <span className="text-[10px] font-bold text-slate-500 uppercase">{currentUser.role}</span>
+                    <span className="text-[10px] font-bold text-slate-500 uppercase">
+                      {getRoleLabel(currentUser.role)}
+                    </span>
                   </div>
                 </div>
                 <LayoutDashboard className="w-4 h-4 text-slate-400" />
               </button>
             ) : (
-              <button 
+              <button
                 onClick={() => {
                   onOpenAuth();
                   setIsMobileMenuOpen(false);

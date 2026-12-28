@@ -5,22 +5,73 @@ import Catalog, { type Book } from './components/Catalog';
 import AuthModal from './components/AuthModal';
 import Dashboard from './components/Dashboard';
 import Footer from './components/Footer';
-import Berita from './components/Berita'; 
+import Berita from './components/Berita';
 import TentangKami from './components/TentangKami';
+import ProfilInstansi from './components/ProfilInstansi';
 import { useWebSettings, WebSettingsProvider } from './context/WebSettingsContext';
 import { supabase } from './supabase';
-import { 
-  ChevronRight, Calendar, Award, TrendingUp, Eye, User, BookOpen, Wrench, Lock 
+import {
+  ChevronRight, Calendar, Award, TrendingUp, Eye, User, BookOpen, Wrench, Lock, X
 } from 'lucide-react';
 
 function MainApp() {
   const [activeTab, setActiveTab] = useState<string>('beranda');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [currentUser, setCurrentUser] = useState<{ name: string; role: 'admin' | 'petugas' | 'kontributor' } | null>(null);
-  const [viewMode, setViewMode] = useState<'portal' | 'dashboard'>('portal');
-  
+
+  const [currentUser, setCurrentUser] = useState<{
+    name: string;
+    role: 'admin' | 'petugas' | 'kontributor' | 'pengelola_perpus';
+    username?: string;
+  } | null>(() => {
+    try {
+      const saved = localStorage.getItem('portal_current_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [viewMode, setViewMode] = useState<'portal' | 'dashboard'>(() => {
+    try {
+      const savedView = localStorage.getItem('portal_view_mode');
+      const savedUser = localStorage.getItem('portal_current_user');
+      if (savedView === 'dashboard' && savedUser) return 'dashboard';
+    } catch {}
+    return 'portal';
+  });
+
+  const handleLoginSuccess = (user: {
+    name: string;
+    role: 'admin' | 'petugas' | 'kontributor' | 'pengelola_perpus';
+    username?: string;
+  }) => {
+    setCurrentUser(user);
+    setViewMode('dashboard');
+    localStorage.setItem('portal_current_user', JSON.stringify(user));
+    localStorage.setItem('portal_view_mode', 'dashboard');
+  };
+
+  const handleLogout = () => {
+    setCurrentUser(null);
+    setViewMode('portal');
+    localStorage.removeItem('portal_current_user');
+    localStorage.removeItem('portal_view_mode');
+    setActiveTab('beranda');
+  };
+
+  const handleUpdateUser = (patch: Partial<{ name: string; username?: string }>) => {
+    setCurrentUser((prev) => {
+      if (!prev) return prev;
+      const updated = { ...prev, ...patch };
+      localStorage.setItem('portal_current_user', JSON.stringify(updated));
+      return updated;
+    });
+  };
+
   const [books, setBooks] = useState<Book[]>([]);
   const [isLoadingBooks, setIsLoadingBooks] = useState(true);
+  const [dbNews, setDbNews] = useState<any[]>([]);
+  const [isPopupOpen, setIsPopupOpen] = useState(true);
   const [initialSearch, setInitialSearch] = useState('');
   const [initialCategory, setInitialCategory] = useState('semua');
   const [stats, setStats] = useState({
@@ -29,8 +80,19 @@ function MainApp() {
     totalKunjungan: 0
   });
 
-  const { settings, newsList } = useWebSettings();
-  const publishedNews = newsList.filter((n) => n.status === 'Publikasi');
+  const { settings } = useWebSettings();
+
+  const popupData = (() => {
+    try {
+      const saved = localStorage.getItem('portal_popup_info');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return {
+      aktif: true,
+      judul: 'Informasi Potret Perpustakaan Bone Bolango 2025–2026',
+      isi: 'Tercatat 390 unit perpustakaan (205 ber-NPP, 185 belum ber-NPP) dengan 7.235 judul dan 20.496 eksemplar koleksi. Cek infografis lengkap pada menu Tentang Kami.'
+    };
+  })();
 
   const fetchPublicData = async () => {
     setIsLoadingBooks(true);
@@ -49,6 +111,19 @@ function MainApp() {
       const { count: tamuCount } = await supabase
         .from('buku_tamu')
         .select('*', { count: 'exact', head: true });
+
+      const { data: beritaData } = await supabase
+        .from('berita')
+        .select('*')
+        .order('id', { ascending: false });
+
+      if (beritaData) {
+        setDbNews(
+          beritaData.filter(
+            (n: any) => !n.status || n.status.toLowerCase() === 'publikasi'
+          )
+        );
+      }
 
       const mappedFisik: Book[] = (fisikData || []).map((b: any) => ({
         id: `fisik-${b.id}`,
@@ -92,7 +167,7 @@ function MainApp() {
             id: `c-${e.id}`,
             name: e.pengunggah || 'Kontributor Daerah',
             avatar: '',
-            bio: 'Kontributor aktif Portal Literasi Daerah.',
+            bio: 'Kontributor aktif SIMPEL-BONEBOL.',
             institution: 'Perpustakaan Daerah',
             totalWorks: 1,
             phone: e.no_wa || '6281234567890',
@@ -131,11 +206,12 @@ function MainApp() {
     return (
       <Dashboard
         user={currentUser}
-        onLogout={() => {
-          setCurrentUser(null);
+        onLogout={handleLogout}
+        onUpdateUser={handleUpdateUser}
+        onNavigateHome={() => {
           setViewMode('portal');
+          localStorage.setItem('portal_view_mode', 'portal');
         }}
-        onNavigateHome={() => setViewMode('portal')}
       />
     );
   }
@@ -176,10 +252,7 @@ function MainApp() {
         <AuthModal
           isOpen={isAuthModalOpen}
           onClose={() => setIsAuthModalOpen(false)}
-          onLoginSuccess={(user) => {
-            setCurrentUser(user);
-            setViewMode('dashboard');
-          }}
+          onLoginSuccess={handleLoginSuccess}
         />
       </div>
     );
@@ -187,19 +260,22 @@ function MainApp() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
-      <Navbar 
-        activeTab={activeTab} 
-        setActiveTab={setActiveTab} 
+      <Navbar
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
         onOpenAuth={() => setIsAuthModalOpen(true)}
         currentUser={currentUser}
-        onGoToDashboard={() => setViewMode('dashboard')}
+        onGoToDashboard={() => {
+          setViewMode('dashboard');
+          localStorage.setItem('portal_view_mode', 'dashboard');
+        }}
       />
 
       <main className="flex-grow">
         {activeTab === 'beranda' && (
           <>
-            <Hero 
-              onNavigate={handleNavigateFromHero} 
+            <Hero
+              onNavigate={handleNavigateFromHero}
               stats={stats}
               featuredBook={books[0]}
             />
@@ -236,9 +312,9 @@ function MainApp() {
                         <div>
                           <div className={`h-44 rounded-xl ${b.coverUrl ? 'bg-slate-900' : `bg-gradient-to-tr ${b.coverGradient}`} p-4 text-white flex flex-col justify-between mb-4 relative overflow-hidden`}>
                             {b.coverUrl && (
-                              <img 
-                                src={b.coverUrl} 
-                                alt={b.title} 
+                              <img
+                                src={b.coverUrl}
+                                alt={b.title}
                                 className="absolute inset-0 w-full h-full object-cover opacity-80"
                                 onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
                               />
@@ -333,7 +409,7 @@ function MainApp() {
                         <div key={b.id} className="bg-slate-900/60 p-3 rounded-xl border border-slate-700">
                           <p className="font-bold text-white line-clamp-1">{b.title}</p>
                           <div className="flex justify-between items-center text-[10px] text-slate-400 mt-2">
-                            <span className="flex items-center gap-1"><Eye className="w-3 h-3"/> {b.readCount} Pembaca</span>
+                            <span className="flex items-center gap-1"><Eye className="w-3 h-3" /> {b.readCount} Pembaca</span>
                             <span className="text-emerald-400 font-bold">{b.isPaid ? `Rp ${b.price?.toLocaleString('id-ID')}` : 'Gratis'}</span>
                           </div>
                         </div>
@@ -345,7 +421,7 @@ function MainApp() {
               </div>
             </section>
 
-            {/* BERITA & INFORMASI TERKINI (TERSINKRON DENGAN MASTER ADMIN) */}
+            {/* BERITA & INFORMASI TERKINI (TERSINKRON SUPABASE) */}
             <section className="py-14 bg-slate-50">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div className="flex flex-col md:flex-row md:items-end justify-between mb-10">
@@ -358,16 +434,17 @@ function MainApp() {
                     className="mt-4 md:mt-0 text-xs font-bold flex items-center gap-1 hover:underline cursor-pointer"
                     style={{ color: settings.themeColor }}
                   >
-                    Lihat Semua Berita ({publishedNews.length}) <ChevronRight className="w-4 h-4" />
+                    Lihat Semua Berita ({dbNews.length}) <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
 
                 <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {publishedNews.slice(0, 3).map((news) => (
+                  {dbNews.slice(0, 3).map((news) => (
                     <div key={news.id} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
                       <div>
                         <div className="flex items-center gap-2 text-xs text-slate-400 mb-2 font-medium">
-                          <Calendar className="w-3.5 h-3.5" /><span>{news.tanggal}</span>
+                          <Calendar className="w-3.5 h-3.5" />
+                          <span>{news.tanggal_terbit || news.tanggal || '-'}</span>
                         </div>
                         <h3 className="text-base font-bold text-[#0f172a] mb-2 line-clamp-2">{news.judul}</h3>
                         <p className="text-xs text-slate-500 leading-relaxed line-clamp-3">{news.ringkasan}</p>
@@ -381,6 +458,11 @@ function MainApp() {
                       </button>
                     </div>
                   ))}
+                  {dbNews.length === 0 && (
+                    <p className="text-xs text-slate-400 col-span-full text-center py-8">
+                      Belum ada berita yang diterbitkan.
+                    </p>
+                  )}
                 </div>
               </div>
             </section>
@@ -388,27 +470,128 @@ function MainApp() {
         )}
 
         {activeTab === 'katalog' && (
-          <Catalog 
-            filterCategory={initialCategory} 
+          <Catalog
+            filterCategory={initialCategory}
             initialSearch={initialSearch}
-            customBooks={books} 
+            customBooks={books}
           />
         )}
 
         {activeTab === 'berita' && <Berita />}
 
         {activeTab === 'tentang' && <TentangKami />}
+
+        {activeTab === 'profil' && <ProfilInstansi />}
       </main>
 
       <Footer onNavigate={(page) => setActiveTab(page)} />
 
+      {/* POP-UP KONSEP POSTER IKLAN (MURNI TEKS & DATA + ANIMASI) */}
+      {popupData.aktif && isPopupOpen && activeTab === 'beranda' && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-[fadeIn_0.25s_ease-out]"
+          onClick={() => setIsPopupOpen(false)}
+        >
+          <style>{`
+            @keyframes fadeIn {
+              from { opacity: 0; }
+              to { opacity: 1; }
+            }
+            @keyframes posterPop {
+              0% { opacity: 0; transform: scale(0.88) translateY(20px); }
+              100% { opacity: 1; transform: scale(1) translateY(0); }
+            }
+            @keyframes shimmerSweep {
+              0% { transform: translateX(-120%) skewX(-20deg); }
+              100% { transform: translateX(220%) skewX(-20deg); }
+            }
+            @keyframes floatSlow {
+              0%, 100% { transform: translateY(0px); }
+              50% { transform: translateY(-6px); }
+            }
+          `}</style>
+
+          <div
+            className="relative w-full max-w-xl rounded-3xl overflow-hidden shadow-[0_25px_70px_-15px_rgba(30,58,138,0.65)] border border-amber-400/30 bg-[#0b132b] animate-[posterPop_0.35s_cubic-bezier(0.16,1,0.3,1)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="absolute -top-24 -right-24 w-64 h-64 bg-amber-400/20 rounded-full blur-3xl animate-pulse pointer-events-none" />
+            <div className="absolute -bottom-24 -left-24 w-64 h-64 bg-blue-500/25 rounded-full blur-3xl animate-pulse pointer-events-none" />
+
+            <div className="relative h-1.5 w-full bg-gradient-to-r from-amber-500 via-yellow-200 to-teal-400 overflow-hidden">
+              <div className="absolute inset-0 w-1/3 bg-white/70 blur-sm animate-[shimmerSweep_2.6s_infinite]" />
+            </div>
+
+            <button
+              onClick={() => setIsPopupOpen(false)}
+              className="absolute top-4 right-4 z-20 w-8 h-8 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center border border-white/15 backdrop-blur-sm transition-all hover:rotate-90 cursor-pointer"
+              aria-label="Tutup pengumuman"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="relative z-10 p-6 sm:p-8 text-white">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[10px] font-extrabold uppercase tracking-widest mb-4">
+                <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+                <span>Update Data 2025–2026</span>
+              </div>
+
+              <h3 className="text-2xl sm:text-[26px] font-black leading-tight tracking-tight mb-2.5 bg-gradient-to-r from-white via-amber-100 to-amber-300 bg-clip-text text-transparent">
+                {popupData.judul}
+              </h3>
+
+              <p className="text-xs sm:text-[13px] text-slate-300 leading-relaxed mb-5">
+                {popupData.isi}
+              </p>
+
+              <div className="grid grid-cols-3 gap-2.5 mb-6 animate-[floatSlow_4s_ease-in-out_infinite]">
+                <div className="rounded-2xl bg-white/[0.06] border border-white/10 p-3 text-center backdrop-blur-sm hover:bg-white/[0.1] transition-colors">
+                  <p className="text-xl sm:text-2xl font-black text-amber-400 leading-none">390</p>
+                  <p className="text-[10px] font-bold text-slate-300 mt-1.5">Unit Perpus</p>
+                  <p className="text-[9px] text-emerald-300/90 mt-0.5">205 NPP • 185 Non</p>
+                </div>
+
+                <div className="rounded-2xl bg-white/[0.06] border border-white/10 p-3 text-center backdrop-blur-sm hover:bg-white/[0.1] transition-colors">
+                  <p className="text-xl sm:text-2xl font-black text-white leading-none">7.235</p>
+                  <p className="text-[10px] font-bold text-slate-300 mt-1.5">Total Judul</p>
+                  <p className="text-[9px] text-blue-300/90 mt-0.5">Koleksi Terdata</p>
+                </div>
+
+                <div className="rounded-2xl bg-white/[0.06] border border-white/10 p-3 text-center backdrop-blur-sm hover:bg-white/[0.1] transition-colors">
+                  <p className="text-xl sm:text-2xl font-black text-teal-300 leading-none">20.496</p>
+                  <p className="text-[10px] font-bold text-slate-300 mt-1.5">Eksemplar</p>
+                  <p className="text-[9px] text-teal-200/80 mt-0.5">Siap Layani</p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  onClick={() => {
+                    setIsPopupOpen(false);
+                    setActiveTab('tentang');
+                  }}
+                  className="relative overflow-hidden flex-1 min-w-[180px] py-3 px-5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black tracking-wide transition-all shadow-lg shadow-amber-500/25 hover:-translate-y-0.5 cursor-pointer"
+                >
+                  <span className="relative z-10">Lihat Infografis Lengkap →</span>
+                  <div className="absolute inset-0 w-1/3 bg-white/50 animate-[shimmerSweep_3s_infinite]" />
+                </button>
+
+                <button
+                  onClick={() => setIsPopupOpen(false)}
+                  className="py-3 px-5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold border border-white/15 transition-all cursor-pointer"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <AuthModal
         isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
-        onLoginSuccess={(user) => {
-          setCurrentUser(user);
-          setViewMode('dashboard'); 
-        }}
+        onLoginSuccess={handleLoginSuccess}
       />
     </div>
   );

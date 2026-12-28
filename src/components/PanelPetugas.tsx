@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Plus, Camera, QrCode, X, Search, CheckCircle2, 
+import {
+  Plus, Camera, QrCode, X, Search, CheckCircle2,
   BookOpen, Download, Edit3, Trash2, AlertCircle,
   Users, Clock, Check, Ban, RefreshCw,
   Book, UserCheck, ShieldCheck, ArrowUpRight,
   BarChart3, UserPlus, Key, User,
-  FileSpreadsheet, Bell, Upload, CheckCircle, XCircle, Send
+  FileSpreadsheet, Bell, Upload, XCircle, Send, Building2, History, ExternalLink
 } from 'lucide-react';
 import { supabase } from '../supabase';
 import CameraScanner from './CameraScanner';
@@ -14,6 +14,7 @@ import * as XLSX from 'xlsx';
 interface PanelPetugasProps {
   activeMenu?: string;
   user?: any;
+  onNavigateMenu?: (menu: string) => void;
 }
 
 // Helper Format Nomor WA (0812xxx -> 62812xxx)
@@ -24,11 +25,17 @@ const formatWaNumber = (phone: string) => {
   return '62' + cleaned;
 };
 
-// Helper Generate Username & Password Otomatis Kontributor
+// Helper Generate Username & Password Otomatis
 const generateKontributorUsername = (nama: string) => {
   const cleanBase = nama.trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10);
   const rand = Math.floor(100 + Math.random() * 900);
   return `kontributor_${cleanBase || 'penulis'}${rand}`;
+};
+
+const generatePengelolaUsername = (namaUnit: string) => {
+  const cleanBase = namaUnit.trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10);
+  const rand = Math.floor(100 + Math.random() * 900);
+  return `pengelola_${cleanBase || 'perpus'}${rand}`;
 };
 
 const generateRandomPassword = (prefix = 'KTB') => {
@@ -40,8 +47,13 @@ const generateRandomPassword = (prefix = 'KTB') => {
   return `${prefix}-${suffix}`;
 };
 
-export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPetugasProps) {
+export default function PanelPetugas({ activeMenu = 'overview', user, onNavigateMenu }: PanelPetugasProps) {
   const [currentMenu, setCurrentMenu] = useState(activeMenu);
+
+  const goMenu = (menu: string) => {
+    setCurrentMenu(menu);
+    if (onNavigateMenu) onNavigateMenu(menu);
+  };
 
   useEffect(() => {
     setCurrentMenu(activeMenu);
@@ -59,7 +71,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
     { id: 2, nama: 'Siti Rahma', instansi: 'Umum / Masyarakat', tujuan: 'Pinjam Buku', created_at: new Date(Date.now() - 3600000).toISOString() },
   ]);
 
-  // State Persetujuan & Daftar Akun Kontributor (Dikelola Penuh oleh Petugas Bidang)
+  // State Persetujuan & Daftar Akun Kontributor
   const [pendaftarKontributor, setPendaftarKontributor] = useState<any[]>([
     { id: 1, nama: 'Gafar Tokalang, S.Sos', instansi: 'Jurnalis / Media', email: 'gafar@example.com', wa: '081234567890', alasan: 'Ingin menerbitkan e-book jurnalistik.' },
     { id: 2, nama: 'Hanifah Mardhatillah, M.Kom', instansi: 'Universitas Negeri Gorontalo', email: 'hanifah@example.com', wa: '085344556677', alasan: 'Berbagi modul kuliah.' },
@@ -70,17 +82,53 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
     { id: 2, username: 'kontributor_ramlan', nama: 'Dr. H. Ramlan Mahmud', instansi: 'Universitas Gorontalo', email: 'ramlan@ung.ac.id', wa: '081234567890', status: 'Aktif' },
   ]);
 
-  const [isLoading, setIsLoading] = useState(false);
+  // State Persetujuan & Daftar Akun Pengelola Perpustakaan (Opsi 3)
+  const [pendaftarPengelola, setPendaftarPengelola] = useState<any[]>([]);
+  const [akunPengelolaList, setAkunPengelolaList] = useState<any[]>([]);
+
   const [searchQuery, setSearchQuery] = useState('');
+
+  // State Log Aktivitas, Notifikasi & Tab Menu Terpisah
+  const [logAktivitas, setLogAktivitas] = useState<any[]>([]);
+  const [notifList, setNotifList] = useState<any[]>([]);
+  const [visibleNotifCount, setVisibleNotifCount] = useState(3);
+  const [detailModal, setDetailModal] = useState<{ title: string; type: 'ebook' | 'data'; item: any } | null>(null);
+  const [activeTabKontributorOnly, setActiveTabKontributorOnly] = useState<'persetujuan' | 'aktif'>('persetujuan');
+  const [activeTabPengelola, setActiveTabPengelola] = useState<'persetujuan' | 'aktif' | 'log'>('persetujuan');
+
+  const kirimNotif = async (
+    target_role: 'admin' | 'petugas' | 'kontributor' | 'pengelola_perpus',
+    judul: string,
+    pesan: string,
+    tipe: 'info' | 'success' | 'warning' | 'urgent' = 'info'
+  ) => {
+    try {
+      await supabase.from('notifikasi').insert([
+        { target_role, judul, pesan, tipe, is_read: false },
+      ]);
+    } catch {}
+  };
+
+  const catatLog = async (aksi: string, detail: string) => {
+    try {
+      await supabase.from('log_aktivitas').insert([
+        {
+          actor_name: user?.name || 'Petugas',
+          actor_role: 'petugas',
+          actor_username: user?.username || null,
+          aksi,
+          detail,
+        },
+      ]);
+    } catch {}
+  };
 
   // Tab State
   const [activeTabKatalog, setActiveTabKatalog] = useState<'buku-fisik' | 'ekspor-laporan'>('buku-fisik');
   const [activeTabSirkulasi, setActiveTabSirkulasi] = useState<'peminjaman-aktif' | 'buku-tamu'>('peminjaman-aktif');
-  const [activeTabKontributor, setActiveTabKontributor] = useState<'moderasi-ebook' | 'persetujuan-kontributor' | 'daftar-kontributor'>('moderasi-ebook');
 
   // Fetch Semua Data dari Supabase
   const fetchData = async () => {
-    setIsLoading(true);
     try {
       const { data: dataBuku } = await supabase
         .from('buku_fisik')
@@ -106,21 +154,25 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         .order('id', { ascending: false });
       if (dataTamu && dataTamu.length > 0) setBukuTamuList(dataTamu);
 
-      // Ambil pendaftar kontributor pending dari Supabase jika ada
+      // Ambil pendaftar kontributor pending dari Supabase
       const { data: dataPengajuan } = await supabase
         .from('pengajuan_kontributor')
         .select('*')
-        .eq('status', 'Pending')
         .order('id', { ascending: false });
-      if (dataPengajuan && dataPengajuan.length > 0) {
+
+      if (dataPengajuan) {
+        const pendingOnly = dataPengajuan.filter(
+          (p: any) => !p.status || p.status.toLowerCase() === 'pending' || p.status.toLowerCase() === 'menunggu'
+        );
+
         setPendaftarKontributor(
-          dataPengajuan.map((p: any) => ({
+          pendingOnly.map((p: any) => ({
             id: p.id,
-            nama: p.nama_lengkap,
-            instansi: p.instansi || 'Umum',
+            nama: p.nama || p.nama_lengkap || p.nama_pendaftar || p.full_name || 'Tanpa Nama',
+            instansi: p.instansi || p.asal_instansi || p.bidang || 'Umum',
             email: p.email || '-',
-            wa: p.no_wa || '',
-            alasan: p.alasan || '-',
+            wa: p.wa || p.no_wa || p.whatsapp || p.no_whatsapp || p.telepon || p.no_hp || '',
+            alasan: p.alasan || p.keterangan || p.motivasi || '-',
             fromDB: true,
           }))
         );
@@ -145,10 +197,64 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
           }))
         );
       }
+
+      // Ambil pendaftar pengelola perpustakaan (Supabase + fallback localStorage)
+      const { data: dataPengajuanPgl, error: pglErr } = await supabase
+        .from('pengajuan_pengelola')
+        .select('*')
+        .order('id', { ascending: false });
+
+      if (!pglErr && dataPengajuanPgl) {
+        const pendingPgl = dataPengajuanPgl.filter(
+          (p: any) => !p.status || p.status.toLowerCase() === 'pending' || p.status.toLowerCase() === 'menunggu'
+        );
+        setPendaftarPengelola(pendingPgl.map((p: any) => ({ ...p, fromDB: true })));
+      } else {
+        try {
+          const localPgl = JSON.parse(localStorage.getItem('pengajuan_pengelola_list') || '[]');
+          setPendaftarPengelola(localPgl.filter((p: any) => !p.status || p.status === 'Pending'));
+        } catch {
+          setPendaftarPengelola([]);
+        }
+      }
+
+      // Ambil daftar akun pengelola perpustakaan aktif dari users_cms
+      const { data: dataAkunPgl } = await supabase
+        .from('users_cms')
+        .select('*')
+        .eq('role', 'pengelola_perpus')
+        .order('id', { ascending: false });
+
+      if (dataAkunPgl) {
+        setAkunPengelolaList(
+          dataAkunPgl.map((u: any) => ({
+            id: u.id,
+            username: u.username,
+            nama: u.nama,
+            wa: u.no_wa || '-',
+            status: u.status || 'Aktif',
+          }))
+        );
+      }
+
+      // Ambil riwayat log aktivitas terbaru
+      const { data: dataLog } = await supabase
+        .from('log_aktivitas')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (dataLog) setLogAktivitas(dataLog);
+
+      // Ambil notifikasi petugas terbaru
+      const { data: dataNotif } = await supabase
+        .from('notifikasi')
+        .select('*')
+        .eq('target_role', 'petugas')
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (dataNotif) setNotifList(dataNotif);
     } catch (err) {
       console.log('Fetching note:', err);
-    } finally {
-      setIsLoading(false);
     }
   };
 
@@ -172,7 +278,6 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalType, setModalType] = useState<'tambah-buku' | 'edit-buku' | 'import-excel' | 'peminjaman' | null>(null);
 
-  // Edit Book State
   const [editBookId, setEditBookId] = useState<number | null>(null);
   const [editBarcode, setEditBarcode] = useState('');
   const [editJudul, setEditJudul] = useState('');
@@ -252,6 +357,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
     if (error) {
       showNotice('Gagal Menyimpan', error.message, 'error');
     } else {
+      await kirimNotif('petugas', 'Buku Fisik Baru', `Buku "${newJudul.trim()}" (${newBarcode.trim().toUpperCase()}) ditambahkan ke katalog.`, 'success');
       showNotice('Berhasil!', `Buku "${newJudul}" telah tersimpan ke database katalog.`, 'success');
       setNewBarcode('');
       setNewJudul('');
@@ -287,6 +393,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
     if (error) {
       showNotice('Gagal Memperbarui', error.message, 'error');
     } else {
+      await kirimNotif('petugas', 'Perubahan Data Buku', `Data buku "${editJudul.trim()}" berhasil diperbarui.`, 'info');
       showNotice('Berhasil!', `Data buku "${editJudul}" berhasil diperbarui.`, 'success');
       closeModal();
       fetchData();
@@ -296,14 +403,12 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
   const handleDeleteBook = async (id: number, judul: string) => {
     if (!confirm(`Apakah Anda yakin ingin menghapus buku "${judul}" dari katalog?`)) return;
 
-    const { error } = await supabase
-      .from('buku_fisik')
-      .delete()
-      .eq('id', id);
+    const { error } = await supabase.from('buku_fisik').delete().eq('id', id);
 
     if (error) {
       showNotice('Gagal Hapus', error.message, 'error');
     } else {
+      await kirimNotif('petugas', 'Buku Dihapus', `Buku "${judul}" dihapus dari katalog fisik.`, 'warning');
       showNotice('Terhapus', `Buku "${judul}" berhasil dihapus dari database.`, 'success');
       fetchData();
     }
@@ -379,7 +484,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         });
 
         setPreviewImportData(formattedBooks);
-      } catch (err: any) {
+      } catch {
         showNotice('Gagal Membaca File', 'Pastikan format file adalah .xlsx atau .csv yang valid.', 'error');
       }
     };
@@ -399,6 +504,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
     if (error) {
       showNotice('Gagal Import Massal', error.message, 'error');
     } else {
+      await kirimNotif('petugas', 'Import Excel Buku', `${previewImportData.length} data buku disinkronkan ke katalog.`, 'success');
       showNotice('Import Berhasil!', `${previewImportData.length} data buku berhasil disinkronkan ke katalog.`, 'success');
       setPreviewImportData([]);
       closeModal();
@@ -497,8 +603,8 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
     setSearchBarcode(val);
 
     if (val.trim().length > 0) {
-      const filtered = bukuList.filter(b => 
-        b.judul?.toLowerCase().includes(val.toLowerCase()) || 
+      const filtered = bukuList.filter(b =>
+        b.judul?.toLowerCase().includes(val.toLowerCase()) ||
         b.kode_barcode?.toLowerCase().includes(val.toLowerCase())
       );
       setBookSuggestions(filtered);
@@ -570,6 +676,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         )
       );
     } else {
+      await kirimNotif('petugas', 'Peminjaman Jatuh Tempo', `Peminjaman atas nama ${activeLoan.nama_peminjam} (${activeLoan.kode_barcode}) melewati batas waktu.`, 'urgent');
       await fetchData();
     }
     showNotice(
@@ -647,6 +754,8 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
       .update({ stok: scannedBook.stok - 1 })
       .eq('id', scannedBook.id);
 
+    await kirimNotif('petugas', 'Transaksi Peminjaman Baru', `${namaPeminjam.trim()} meminjam "${scannedBook.judul}" selama ${validDurasi} hari.`, 'info');
+
     setIsProcessingLoan(false);
     showNotice('Transaksi Berhasil!', `Buku "${scannedBook.judul}" dipinjam oleh ${namaPeminjam} selama ${validDurasi} hari.`, 'success');
     setSearchBarcode('');
@@ -679,6 +788,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         .eq('id', bukuId);
     }
 
+    await kirimNotif('petugas', 'Pengembalian Buku', `Peminjaman ID #${loanId} telah dikembalikan dan stok diperbarui.`, 'success');
     showNotice('Berhasil', 'Buku telah dikembalikan dan stok berhasil ditambahkan!', 'success');
     fetchData();
   };
@@ -706,17 +816,19 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
 
     try {
       await supabase.from('buku_tamu').insert([newGuest]);
-    } catch (e) {}
+    } catch {}
 
-    setBukuTamuList([ { id: Date.now(), ...newGuest }, ...bukuTamuList ]);
+    await kirimNotif('petugas', 'Kunjungan Buku Tamu', `${newGuest.nama} (${newGuest.instansi}) berkunjung untuk ${newGuest.tujuan}.`, 'info');
+    setBukuTamuList([{ id: Date.now(), ...newGuest }, ...bukuTamuList]);
     setTamuNama('');
     setTamuInstansi('');
     setTamuTujuan('Membaca Buku');
     showNotice('Presensi Berhasil', `Selamat datang ${newGuest.nama} di Perpustakaan!`, 'success');
+    fetchData();
   };
 
   // ==========================================
-  // 5. HANDLER: KONTRIBUTOR & MODERASI E-BOOK (AUTO CREDENTIALS + KIRIM WA)
+  // 5. HANDLER: KONTRIBUTOR & MODERASI E-BOOK
   // ==========================================
   const handleUpdateEbookStatus = async (id: number, status: 'Disetujui' | 'Ditolak') => {
     const { error } = await supabase
@@ -728,61 +840,23 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
       showNotice('Error', error.message, 'error');
     } else {
       showNotice('Status Diperbarui', `Karya E-Book telah diubah statusnya menjadi ${status}.`, 'success');
+      await catatLog('Moderasi E-Book', `Mengubah status E-Book ID #${id} menjadi ${status}`);
+      await kirimNotif('petugas', 'Moderasi E-Book', `Status E-Book ID #${id} diubah menjadi ${status}.`, status === 'Disetujui' ? 'success' : 'warning');
       fetchData();
     }
   };
 
   const handleApproveKontributor = async (item: any) => {
-    const autoUsername = generateKontributorUsername(item.nama);
-    const autoPassword = generateRandomPassword('KTB');
+    try {
+      const namaPendaftar = item.nama || 'Kontributor';
+      const waNumberRaw = String(item.wa || '').trim();
+      const autoUsername = generateKontributorUsername(namaPendaftar);
+      const autoPassword = generateRandomPassword('KTB');
 
-    // 1. Buat akun login kontributor di Supabase users_cms
-    const { data: insertedUser, error: userErr } = await supabase
-      .from('users_cms')
-      .insert([
-        {
-          nama: item.nama,
-          username: autoUsername,
-          password: autoPassword,
-          role: 'kontributor',
-        },
-      ])
-      .select()
-      .single();
-
-    if (userErr) {
-      console.warn('Supabase users_cms insert note:', userErr.message);
-    }
-
-    // 2. Update status pengajuan di tabel pengajuan_kontributor (jika berasal dari DB)
-    if (item.fromDB) {
-      await supabase
-        .from('pengajuan_kontributor')
-        .update({ status: 'Disetujui' })
-        .eq('id', item.id);
-    }
-
-    // 3. Perbarui state daftar antrean & akun aktif
-    setPendaftarKontributor((prev) => prev.filter((p) => p.id !== item.id));
-    setAkunKontributorList((prev) => [
-      {
-        id: insertedUser?.id || Date.now(),
-        username: autoUsername,
-        nama: item.nama,
-        instansi: item.instansi,
-        email: item.email,
-        wa: item.wa,
-        status: 'Aktif',
-      },
-      ...prev,
-    ]);
-
-    // 4. Buka WhatsApp otomatis untuk mengirim username & password ke pendaftar
-    if (item.wa) {
-      const waTarget = formatWaNumber(item.wa);
+      const waTarget = waNumberRaw ? formatWaNumber(waNumberRaw) : '';
       const pesanWa =
-        `Halo *${item.nama}*,\n\n` +
-        `Selamat! Pendaftaran Anda sebagai *Kontributor Karya Digital* pada *Portal Literasi Digital Dinas Perpustakaan & Kearsipan Kabupaten Bone Bolango* telah *DISETUJUI*.\n\n` +
+        `Halo *${namaPendaftar}*,\n\n` +
+        `Selamat! Pendaftaran Anda sebagai *Kontributor Karya Digital* pada *SIMPEL-BONEBOL — Sistem Informasi Manajemen Perpustakaan dan Literasi Bone Bolango* telah *DISETUJUI*.\n\n` +
         `Berikut adalah akun login Anda:\n` +
         `• *Link Portal:* https://portal-literasi-bonebol.vercel.app/\n` +
         `• *Role:* Kontributor\n` +
@@ -790,14 +864,67 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         `• *Password:* ${autoPassword}\n\n` +
         `Silakan login menggunakan akun tersebut untuk mulai mengunggah naskah E-Book Anda. Terima kasih.`;
 
-      window.open(`https://wa.me/${waTarget}?text=${encodeURIComponent(pesanWa)}`, '_blank');
-    }
+      const waUrl = waTarget
+        ? `https://wa.me/${waTarget}?text=${encodeURIComponent(pesanWa)}`
+        : `https://api.whatsapp.com/send?text=${encodeURIComponent(pesanWa)}`;
 
-    showNotice(
-      'Akun Kontributor Dibuat & Dikirim ke WA',
-      `Akun kontributor untuk "${item.nama}" aktif!\nUsername: ${autoUsername} | Password: ${autoPassword}.\nPesan WhatsApp otomatis dibuka ke nomor ${item.wa || '-'}.`,
-      'success'
-    );
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+
+      const { data: insertedUser, error: userErr } = await supabase
+        .from('users_cms')
+        .insert([
+          {
+            nama: namaPendaftar,
+            username: autoUsername,
+            password: autoPassword,
+            role: 'kontributor',
+            status: 'Aktif'
+          },
+        ])
+        .select()
+        .maybeSingle();
+
+      if (userErr) {
+        console.warn('Supabase users_cms insert note:', userErr.message);
+      }
+
+      if (item.fromDB) {
+        await supabase
+          .from('pengajuan_kontributor')
+          .update({ status: 'Disetujui' })
+          .eq('id', item.id);
+      }
+
+      setPendaftarKontributor((prev) => prev.filter((p) => p.id !== item.id));
+      setAkunKontributorList((prev) => [
+        {
+          id: insertedUser?.id || Date.now(),
+          username: autoUsername,
+          nama: namaPendaftar,
+          instansi: item.instansi || 'Umum',
+          email: item.email || '-',
+          wa: waNumberRaw || '-',
+          status: 'Aktif',
+        },
+        ...prev,
+      ]);
+
+      await catatLog('Setujui Kontributor', `Membuat akun ${autoUsername} untuk ${namaPendaftar}`);
+      await kirimNotif('petugas', 'Kontributor Disetujui', `Akun ${autoUsername} untuk ${namaPendaftar} telah aktif.`, 'success');
+      fetchData();
+
+      showNotice(
+        'Akun Kontributor Disetujui',
+        `Akun untuk "${namaPendaftar}" berhasil dibuat!\n\nUsername: ${autoUsername}\nPassword: ${autoPassword}\n\n${
+          waTarget
+            ? `Pesan WhatsApp otomatis diarahkan ke nomor ${waNumberRaw}.`
+            : 'Nomor WhatsApp tidak tercatat pada data pendaftar lama ini. Silakan pilih kontak tujuan di WhatsApp atau salin kredensial di atas.'
+        }`,
+        'success'
+      );
+    } catch (err: any) {
+      showNotice('Terjadi Kesalahan', err?.message || 'Gagal memproses persetujuan kontributor.', 'error');
+    }
   };
 
   const handleRejectKontributor = async (item: any) => {
@@ -809,6 +936,8 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         .eq('id', item.id);
     }
     setPendaftarKontributor((prev) => prev.filter((p) => p.id !== item.id));
+    await kirimNotif('petugas', 'Kontributor Ditolak', `Pengajuan akun kontributor atas nama ${item.nama} ditolak.`, 'warning');
+    fetchData();
     showNotice('Pengajuan Ditolak', `Pengajuan pendaftaran atas nama "${item.nama}" telah ditolak.`, 'success');
   };
 
@@ -816,7 +945,120 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
     if (!confirm(`Nonaktifkan dan hapus akun kontributor "${kontributor.nama}" (${kontributor.username})?`)) return;
     await supabase.from('users_cms').delete().eq('username', kontributor.username);
     setAkunKontributorList((prev) => prev.filter((k) => k.id !== kontributor.id));
+    await kirimNotif('petugas', 'Akun Kontributor Dihapus', `Akun ${kontributor.username} (${kontributor.nama}) dinonaktifkan.`, 'warning');
+    fetchData();
     showNotice('Akun Dihapus', `Akun kontributor "${kontributor.nama}" telah dinonaktifkan.`, 'success');
+  };
+
+  // ==========================================
+  // 6. HANDLER: PENGELOLA PERPUSTAKAAN (OPSI 3)
+  // ==========================================
+  const handleApprovePengelola = async (item: any) => {
+    try {
+      const namaUnit = item.nama_unit || 'Unit Perpustakaan';
+      const pj = item.penanggung_jawab || 'Pengelola';
+      const waNumberRaw = String(item.wa || '').trim();
+      const autoUsername = generatePengelolaUsername(namaUnit);
+      const autoPassword = generateRandomPassword('PGL');
+
+      const waTarget = waNumberRaw ? formatWaNumber(waNumberRaw) : '';
+      const pesanWa =
+        `Halo *${pj}* (${namaUnit}),\n\n` +
+        `Selamat! Pengajuan akun *Pengelola Perpustakaan* pada *SIMPEL-BONEBOL — Sistem Informasi Manajemen Perpustakaan dan Literasi Bone Bolango* telah *DISETUJUI*.\n\n` +
+        `Berikut adalah kredensial login Anda:\n` +
+        `• *Role:* Pengelola Perpustakaan\n` +
+        `• *Username:* ${autoUsername}\n` +
+        `• *Password:* ${autoPassword}\n\n` +
+        `Silakan login untuk memperbarui profil unit, status NPP, dan laporan kunjungan pemustaka. Terima kasih.`;
+
+      const waUrl = waTarget
+        ? `https://wa.me/${waTarget}?text=${encodeURIComponent(pesanWa)}`
+        : `https://api.whatsapp.com/send?text=${encodeURIComponent(pesanWa)}`;
+
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+
+      const { data: insertedUser } = await supabase
+        .from('users_cms')
+        .insert([
+          {
+            nama: namaUnit,
+            username: autoUsername,
+            password: autoPassword,
+            role: 'pengelola_perpus',
+            status: 'Aktif'
+          },
+        ])
+        .select()
+        .maybeSingle();
+
+      if (item.fromDB) {
+        await supabase
+          .from('pengajuan_pengelola')
+          .update({ status: 'Disetujui' })
+          .eq('id', item.id);
+      } else {
+        try {
+          const localPgl = JSON.parse(localStorage.getItem('pengajuan_pengelola_list') || '[]');
+          const updated = localPgl.filter((p: any) => p.id !== item.id);
+          localStorage.setItem('pengajuan_pengelola_list', JSON.stringify(updated));
+        } catch {}
+      }
+
+      setPendaftarPengelola((prev) => prev.filter((p) => p.id !== item.id));
+      setAkunPengelolaList((prev) => [
+        {
+          id: insertedUser?.id || Date.now(),
+          username: autoUsername,
+          nama: namaUnit,
+          wa: waNumberRaw || '-',
+          status: 'Aktif',
+        },
+        ...prev,
+      ]);
+
+      await catatLog('Setujui Pengelola', `Membuat akun ${autoUsername} untuk ${namaUnit}`);
+      await kirimNotif('petugas', 'Pengelola Disetujui', `Akun ${autoUsername} untuk ${namaUnit} telah aktif.`, 'success');
+      fetchData();
+
+      showNotice(
+        'Akun Pengelola Disetujui',
+        `Akun untuk "${namaUnit}" berhasil dibuat!\n\nUsername: ${autoUsername}\nPassword: ${autoPassword}\n\nPesan WhatsApp otomatis diarahkan ke ${waNumberRaw || 'WhatsApp'}.`,
+        'success'
+      );
+    } catch (err: any) {
+      showNotice('Terjadi Kesalahan', err?.message || 'Gagal memproses persetujuan pengelola.', 'error');
+    }
+  };
+
+  const handleRejectPengelola = async (item: any) => {
+    if (!confirm(`Tolak pengajuan akun pengelola untuk "${item.nama_unit}"?`)) return;
+    if (item.fromDB) {
+      await supabase
+        .from('pengajuan_pengelola')
+        .update({ status: 'Ditolak' })
+        .eq('id', item.id);
+    } else {
+      try {
+        const localPgl = JSON.parse(localStorage.getItem('pengajuan_pengelola_list') || '[]');
+        localStorage.setItem(
+          'pengajuan_pengelola_list',
+          JSON.stringify(localPgl.filter((p: any) => p.id !== item.id))
+        );
+      } catch {}
+    }
+    setPendaftarPengelola((prev) => prev.filter((p) => p.id !== item.id));
+    await kirimNotif('petugas', 'Pengelola Ditolak', `Pengajuan akun pengelola untuk ${item.nama_unit} ditolak.`, 'warning');
+    fetchData();
+    showNotice('Pengajuan Ditolak', `Pengajuan akun untuk "${item.nama_unit}" telah ditolak.`, 'success');
+  };
+
+  const handleDeletePengelola = async (pengelola: any) => {
+    if (!confirm(`Nonaktifkan dan hapus akun pengelola "${pengelola.nama}" (${pengelola.username})?`)) return;
+    await supabase.from('users_cms').delete().eq('username', pengelola.username);
+    setAkunPengelolaList((prev) => prev.filter((k) => k.id !== pengelola.id));
+    await kirimNotif('petugas', 'Akun Pengelola Dihapus', `Akun ${pengelola.username} (${pengelola.nama}) dinonaktifkan.`, 'warning');
+    fetchData();
+    showNotice('Akun Dihapus', `Akun pengelola "${pengelola.nama}" telah dinonaktifkan.`, 'success');
   };
 
   // ==========================================
@@ -853,15 +1095,13 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
   return (
     <div className="p-6 max-w-7xl mx-auto font-sans min-h-screen">
 
-      {/* ================================================================= */}
-      {/* 1. VIEW: RINGKASAN / OVERVIEW                                   */}
-      {/* ================================================================= */}
+      {/* 1. VIEW: RINGKASAN / OVERVIEW */}
       {currentMenu === 'overview' && (
         <div className="space-y-6 animate-fade-in">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="text-xl font-extrabold text-slate-900">Overview Dashboard Petugas</h2>
-              <p className="text-xs text-slate-500">Ringkasan real-time statistik, trafik pengunjung, kontributor, & aktivitas operasional perpustakaan.</p>
+              <p className="text-xs text-slate-500">Ringkasan real-time statistik, trafik pengunjung, kontributor, pengelola unit, & aktivitas operasional perpustakaan.</p>
             </div>
             <button onClick={fetchData} className="px-3 py-2 bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-sm hover:bg-slate-50 transition-all self-start cursor-pointer">
               <RefreshCw className="w-3.5 h-3.5" /> Refresh Data
@@ -900,7 +1140,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                 <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Kontributor & Antrean</p>
                 <h3 className="text-2xl font-black text-slate-900 mt-1">{akunKontributorList.length}</h3>
                 <span className="text-[11px] text-purple-600 font-bold flex items-center gap-1 mt-1">
-                  <UserPlus className="w-3 h-3" /> {pendaftarKontributor.length} Menunggu Persetujuan
+                  <UserPlus className="w-3 h-3" /> {pendaftarKontributor.length + pendaftarPengelola.length} Antrean Verifikasi
                 </span>
               </div>
               <div className="w-12 h-12 bg-purple-100 text-purple-700 rounded-2xl flex items-center justify-center">
@@ -922,59 +1162,134 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
             </div>
           </div>
 
-          {overdueLoans.length > 0 && (
-            <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-              <div className="flex items-start sm:items-center gap-3">
-                <div className="w-10 h-10 bg-red-100 text-red-600 rounded-xl flex items-center justify-center shrink-0">
-                  <Bell className="w-5 h-5 animate-bounce" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-extrabold text-red-900">
-                    Peringatan Jatuh Tempo: {overdueLoans.length} Buku Melewati Batas Pinjam!
-                  </h4>
-                  <p className="text-[11px] text-red-700 mt-0.5">
-                    Peminjam: {overdueLoans.map(o => `${o.nama_peminjam} (${o.kode_barcode})`).join(', ')}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => {
+          {/* KARTU GABUNGAN NOTIFIKASI & AKTIVITAS TERBARU (MAKS 3 + LIHAT LAINNYA) */}
+          {(() => {
+            const pendingEbooks = ebookList.filter((e) => !e.status || e.status === 'Pending');
+            const ringkasanNotif = [
+              ...overdueLoans.map((o) => ({
+                id: `overdue-${o.id}`,
+                judul: 'Peminjaman Jatuh Tempo',
+                pesan: `${o.nama_peminjam} (${o.kode_barcode}) terlambat ${getOverdueDays(o.tanggal_jatuh_tempo)} hari.`,
+                tipe: 'urgent',
+                actionLabel: 'Tindak Lanjuti',
+                onAction: () => {
                   setCurrentMenu('sirkulasi');
                   setActiveTabSirkulasi('peminjaman-aktif');
-                }}
-                className="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl transition-all shrink-0 cursor-pointer"
-              >
-                Tindak Lanjuti Sekarang →
-              </button>
-            </div>
-          )}
+                },
+              })),
+              ...pendingEbooks.map((e) => ({
+                id: `ebook-${e.id}`,
+                judul: 'E-Book Menunggu Moderasi',
+                pesan: `"${e.judul}" diajukan oleh ${e.pengunggah || 'Kontributor'}.`,
+                tipe: 'info',
+                actionLabel: 'Moderasi',
+                onAction: () => goMenu('ebook'),
+              })),
+              ...pendaftarKontributor.map((p) => ({
+                id: `ktb-${p.id}`,
+                judul: 'Pendaftar Kontributor Baru',
+                pesan: `${p.nama} (${p.instansi || 'Umum'}) menunggu verifikasi.`,
+                tipe: 'warning',
+                actionLabel: 'Verifikasi',
+                onAction: () => {
+                  goMenu('kontributor');
+                  setActiveTabKontributorOnly('persetujuan');
+                },
+              })),
+              ...pendaftarPengelola.map((p) => ({
+                id: `pgl-${p.id}`,
+                judul: 'Pengajuan Pengelola Baru',
+                pesan: `Unit ${p.nama_unit} menunggu verifikasi.`,
+                tipe: 'warning',
+                actionLabel: 'Verifikasi',
+                onAction: () => {
+                  goMenu('pengelola');
+                  setActiveTabPengelola('persetujuan');
+                },
+              })),
+              ...notifList.map((n) => ({
+                id: `db-${n.id}`,
+                judul: n.judul,
+                pesan: n.pesan,
+                tipe: n.tipe || 'info',
+                created_at: n.created_at,
+              })),
+            ];
 
-          {pendaftarKontributor.length > 0 && (
-            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-              <div className="flex items-start sm:items-center gap-3">
-                <div className="w-10 h-10 bg-amber-100 text-amber-700 rounded-xl flex items-center justify-center shrink-0">
-                  <UserPlus className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-extrabold text-amber-950">
-                    {pendaftarKontributor.length} Pendaftar Akun Kontributor Menunggu Verifikasi Bidang
+            const sisaNotif = ringkasanNotif.length - visibleNotifCount;
+            const jumlahBerikutnya = Math.min(3, sisaNotif);
+
+            return (
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                  <h4 className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
+                    <Bell className="w-4 h-4 text-amber-500" />
+                    Notifikasi & Aktivitas Terbaru ({ringkasanNotif.length})
                   </h4>
-                  <p className="text-[11px] text-amber-800 mt-0.5">
-                    Calon Kontributor: {pendaftarKontributor.map(p => p.nama).join(', ')}
-                  </p>
                 </div>
+
+                <div className="divide-y divide-slate-100">
+                  {ringkasanNotif.slice(0, visibleNotifCount).map((item: any) => (
+                    <div key={item.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${
+                            item.tipe === 'urgent'
+                              ? 'bg-red-500'
+                              : item.tipe === 'warning'
+                              ? 'bg-amber-500'
+                              : item.tipe === 'success'
+                              ? 'bg-emerald-500'
+                              : 'bg-blue-500'
+                          }`} />
+                          <p className="text-xs font-extrabold text-slate-900">{item.judul}</p>
+                        </div>
+                        <p className="text-[11px] text-slate-600 mt-0.5">{item.pesan}</p>
+                        {item.created_at && (
+                          <p className="text-[10px] text-slate-400 mt-0.5">
+                            {new Date(item.created_at).toLocaleString('id-ID', {
+                              day: '2-digit',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })} WITA
+                          </p>
+                        )}
+                      </div>
+                      {item.onAction && (
+                        <button
+                          onClick={item.onAction}
+                          className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold rounded-lg shrink-0 self-start sm:self-center cursor-pointer"
+                        >
+                          {item.actionLabel} →
+                        </button>
+                      )}
+                    </div>
+                  ))}
+
+                  {ringkasanNotif.length === 0 && (
+                    <p className="p-6 text-center text-xs text-slate-400">Belum ada notifikasi terbaru.</p>
+                  )}
+                </div>
+
+                {sisaNotif > 0 ? (
+                  <button
+                    onClick={() => setVisibleNotifCount((prev) => prev + 3)}
+                    className="w-full py-2.5 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 border-t border-slate-100 cursor-pointer"
+                  >
+                    Lihat {jumlahBerikutnya} notifikasi lainnya
+                  </button>
+                ) : visibleNotifCount > 3 && (
+                  <button
+                    onClick={() => setVisibleNotifCount(3)}
+                    className="w-full py-2.5 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-500 border-t border-slate-100 cursor-pointer"
+                  >
+                    Tampilkan lebih sedikit
+                  </button>
+                )}
               </div>
-              <button
-                onClick={() => {
-                  setCurrentMenu('moderasi');
-                  setActiveTabKontributor('persetujuan-kontributor');
-                }}
-                className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold rounded-xl transition-all shrink-0 cursor-pointer"
-              >
-                Verifikasi Kontributor →
-              </button>
-            </div>
-          )}
+            );
+          })()}
 
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
             <div className="flex items-center justify-between mb-4">
@@ -1002,16 +1317,16 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               ].map((item, idx) => (
                 <div key={idx} className="flex-1 flex flex-col items-center gap-2 h-full justify-end group">
                   <div className="w-full flex items-end justify-center gap-1.5 h-full">
-                    <div 
-                      style={{ height: `${item.pinjam}%` }} 
+                    <div
+                      style={{ height: `${item.pinjam}%` }}
                       className="w-1/2 bg-amber-500 rounded-t-md transition-all group-hover:bg-amber-600 relative"
                     >
                       <span className="opacity-0 group-hover:opacity-100 absolute -top-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] px-1.5 py-0.5 rounded font-bold transition-opacity">
                         {item.pinjam}
                       </span>
                     </div>
-                    <div 
-                      style={{ height: `${item.tamu}%` }} 
+                    <div
+                      style={{ height: `${item.tamu}%` }}
                       className="w-1/2 bg-slate-900 rounded-t-md transition-all group-hover:bg-slate-800 relative"
                     >
                       <span className="opacity-0 group-hover:opacity-100 absolute -top-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] px-1.5 py-0.5 rounded font-bold transition-opacity">
@@ -1030,7 +1345,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               <div className="p-4 border-b border-slate-100 flex items-center justify-between">
                 <h4 className="font-bold text-slate-900 text-sm">Transaksi Peminjaman Terkini</h4>
                 <button onClick={() => setCurrentMenu('sirkulasi')} className="text-xs text-amber-600 font-bold hover:underline flex items-center gap-1 cursor-pointer">
-                  Lihat Semua <ArrowUpRight className="w-3 h-3"/>
+                  Lihat Semua <ArrowUpRight className="w-3 h-3" />
                 </button>
               </div>
               <div className="divide-y divide-slate-100">
@@ -1064,7 +1379,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               <div className="p-4 border-b border-slate-100 flex items-center justify-between">
                 <h4 className="font-bold text-slate-900 text-sm">Koleksi Buku Baru Terdaftar</h4>
                 <button onClick={() => setCurrentMenu('katalog')} className="text-xs text-amber-600 font-bold hover:underline flex items-center gap-1 cursor-pointer">
-                  Buka Katalog <ArrowUpRight className="w-3 h-3"/>
+                  Buka Katalog <ArrowUpRight className="w-3 h-3" />
                 </button>
               </div>
               <div className="divide-y divide-slate-100">
@@ -1088,9 +1403,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         </div>
       )}
 
-      {/* ================================================================= */}
-      {/* 2. VIEW: SIRKULASI & BUKU TAMU                                   */}
-      {/* ================================================================= */}
+      {/* 2. VIEW: SIRKULASI & BUKU TAMU */}
       {currentMenu === 'sirkulasi' && (
         <div className="space-y-6 animate-fade-in">
           <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -1108,7 +1421,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                   <Bell className="w-3.5 h-3.5" /> Uji Jatuh Tempo
                 </button>
               )}
-              <button 
+              <button
                 onClick={() => openModal('peminjaman')}
                 className="bg-amber-500 hover:bg-amber-600 text-slate-950 px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-2 shadow-sm transition-all cursor-pointer whitespace-nowrap"
               >
@@ -1130,8 +1443,8 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
 
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="flex border-b border-slate-200 bg-slate-50 px-6">
-              <button 
-                onClick={() => setActiveTabSirkulasi('peminjaman-aktif')} 
+              <button
+                onClick={() => setActiveTabSirkulasi('peminjaman-aktif')}
                 className={`py-3 px-4 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${activeTabSirkulasi === 'peminjaman-aktif' ? 'border-amber-500 text-amber-700 bg-white' : 'border-transparent text-slate-500'}`}
               >
                 <Clock className="w-4 h-4" /> Daftar Peminjaman Aktif
@@ -1141,8 +1454,8 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                   </span>
                 )}
               </button>
-              <button 
-                onClick={() => setActiveTabSirkulasi('buku-tamu')} 
+              <button
+                onClick={() => setActiveTabSirkulasi('buku-tamu')}
                 className={`py-3 px-4 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${activeTabSirkulasi === 'buku-tamu' ? 'border-amber-500 text-amber-700 bg-white' : 'border-transparent text-slate-500'}`}
               >
                 <UserCheck className="w-4 h-4" /> Presensi & Buku Tamu
@@ -1154,12 +1467,12 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                 <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="relative w-full sm:w-80">
                     <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-                    <input 
-                      type="text" 
-                      placeholder="Cari nama peminjam / ID anggota..." 
+                    <input
+                      type="text"
+                      placeholder="Cari nama peminjam / ID anggota..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-4 py-2 text-xs focus:outline-none focus:border-amber-500" 
+                      className="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-4 py-2 text-xs focus:outline-none focus:border-amber-500"
                     />
                   </div>
                   <div className="flex items-center gap-2 self-end sm:self-auto">
@@ -1240,7 +1553,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                                         <Bell className="w-3 h-3" /> Notif WA
                                       </button>
                                     )}
-                                    <button 
+                                    <button
                                       onClick={() => handleReturnBook(item.id, item.buku_id)}
                                       className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-[11px] rounded-lg transition-all shadow-sm cursor-pointer"
                                     >
@@ -1274,22 +1587,22 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                     <UserPlus className="w-4 h-4 text-amber-600" /> Presensi Pengunjung Perpustakaan
                   </h4>
                   <form onSubmit={handleAddBukuTamu} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                    <input 
-                      type="text" 
-                      required 
+                    <input
+                      type="text"
+                      required
                       value={tamuNama}
                       onChange={(e) => setTamuNama(e.target.value)}
-                      placeholder="Nama Lengkap Pengunjung *" 
-                      className="bg-white border border-slate-200 p-2.5 rounded-xl text-xs font-bold focus:outline-none focus:border-amber-500" 
+                      placeholder="Nama Lengkap Pengunjung *"
+                      className="bg-white border border-slate-200 p-2.5 rounded-xl text-xs font-bold focus:outline-none focus:border-amber-500"
                     />
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       value={tamuInstansi}
                       onChange={(e) => setTamuInstansi(e.target.value)}
-                      placeholder="Instansi / Kelas (Opsional)" 
-                      className="bg-white border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500" 
+                      placeholder="Instansi / Kelas (Opsional)"
+                      className="bg-white border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500"
                     />
-                    <select 
+                    <select
                       value={tamuTujuan}
                       onChange={(e) => setTamuTujuan(e.target.value)}
                       className="bg-white border border-slate-200 p-2.5 rounded-xl text-xs font-bold outline-none"
@@ -1299,8 +1612,8 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                       <option value="Belajar / Diskusi">Belajar / Diskusi</option>
                       <option value="Menggunakan Internet / Komputer">Menggunakan Internet</option>
                     </select>
-                    <button 
-                      type="submit" 
+                    <button
+                      type="submit"
                       className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xl py-2.5 shadow-sm transition-all cursor-pointer"
                     >
                       Catat Kunjungan
@@ -1354,119 +1667,98 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         </div>
       )}
 
-      {/* ================================================================= */}
-      {/* 3. VIEW: KONTRIBUTOR & MODERASI E-BOOK (WEWENANG PENUH PETUGAS)    */}
-      {/* ================================================================= */}
-      {currentMenu === 'moderasi' && (
+      {/* 3A. VIEW: MANAJEMEN E-BOOK */}
+      {currentMenu === 'ebook' && (
+        <div className="space-y-6 animate-fade-in">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-extrabold text-slate-900">Manajemen & Moderasi E-Book</h2>
+              <p className="text-xs text-slate-500">Setujui atau tolak naskah E-Book yang diajukan oleh kontributor.</p>
+            </div>
+            <button onClick={fetchData} className="p-2 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer">
+              <RefreshCw className="w-4 h-4 text-slate-600" />
+            </button>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 border-b border-slate-100">
+                <tr>
+                  <th className="p-4">Judul E-Book</th>
+                  <th className="p-4">Pengunggah / Kontributor</th>
+                  <th className="p-4">Kategori</th>
+                  <th className="p-4">Status</th>
+                  <th className="p-4 text-center">Keputusan Moderasi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {ebookList.map((ebook) => (
+                  <tr key={ebook.id} className="hover:bg-slate-50">
+                    <td className="p-4 font-bold text-slate-900">{ebook.judul}</td>
+                    <td className="p-4 text-slate-600">{ebook.pengunggah || 'Anggota Kontributor'}</td>
+                    <td className="p-4">
+                      <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md text-[10px] font-bold">
+                        {ebook.kategori || 'Umum'}
+                      </span>
+                    </td>
+                    <td className="p-4">
+                      <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full ${
+                        ebook.status === 'Disetujui' ? 'bg-emerald-100 text-emerald-800' :
+                        ebook.status === 'Ditolak' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {ebook.status || 'Pending'}
+                      </span>
+                    </td>
+                    <td className="p-4 text-center">
+                      <div className="flex justify-center gap-2">
+                        <button onClick={() => handleUpdateEbookStatus(ebook.id, 'Disetujui')} className="px-3 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold rounded-lg flex items-center gap-1 cursor-pointer">
+                          <Check className="w-3.5 h-3.5" /> Setujui
+                        </button>
+                        <button onClick={() => handleUpdateEbookStatus(ebook.id, 'Ditolak')} className="px-3 py-1 bg-red-50 text-red-700 hover:bg-red-100 font-bold rounded-lg flex items-center gap-1 cursor-pointer">
+                          <Ban className="w-3.5 h-3.5" /> Tolak
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {ebookList.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="p-8 text-center text-slate-400">Belum ada pengajuan E-Book yang memerlukan moderasi saat ini.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* 3B. VIEW: MANAJEMEN KONTRIBUTOR */}
+      {currentMenu === 'kontributor' && (
         <div className="space-y-6 animate-fade-in">
           <div>
-            <h2 className="text-xl font-extrabold text-slate-900">Manajemen Kontributor & Moderasi E-Book</h2>
-            <p className="text-xs text-slate-500">Saat pendaftaran kontributor disetujui, sistem otomatis membuatkan username & password lalu mengirimkannya ke WhatsApp pendaftar.</p>
+            <h2 className="text-xl font-extrabold text-slate-900">Manajemen Kontributor</h2>
+            <p className="text-xs text-slate-500">Verifikasi pendaftar baru (otomatis kirim kredensial via WhatsApp) dan kelola akun aktif.</p>
           </div>
-
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="flex flex-wrap border-b border-slate-200 bg-slate-50 px-6">
+            <div className="flex border-b border-slate-200 bg-slate-50 px-6">
               <button
-                onClick={() => setActiveTabKontributor('moderasi-ebook')}
-                className={`py-3 px-4 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
-                  activeTabKontributor === 'moderasi-ebook' ? 'border-amber-500 text-amber-700 bg-white' : 'border-transparent text-slate-500'
+                onClick={() => setActiveTabKontributorOnly('persetujuan')}
+                className={`py-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 cursor-pointer ${
+                  activeTabKontributorOnly === 'persetujuan' ? 'border-amber-500 text-amber-700 bg-white' : 'border-transparent text-slate-500'
                 }`}
               >
-                <BookOpen className="w-4 h-4" /> Pengajuan Karya E-Book ({ebookList.length})
+                <UserCheck className="w-4 h-4" /> Pendaftar Baru ({pendaftarKontributor.length})
               </button>
               <button
-                onClick={() => setActiveTabKontributor('persetujuan-kontributor')}
-                className={`py-3 px-4 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
-                  activeTabKontributor === 'persetujuan-kontributor' ? 'border-amber-500 text-amber-700 bg-white' : 'border-transparent text-slate-500'
+                onClick={() => setActiveTabKontributorOnly('aktif')}
+                className={`py-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 cursor-pointer ${
+                  activeTabKontributorOnly === 'aktif' ? 'border-amber-500 text-amber-700 bg-white' : 'border-transparent text-slate-500'
                 }`}
               >
-                <UserCheck className="w-4 h-4" /> Persetujuan Pendaftar Kontributor
-                {pendaftarKontributor.length > 0 && (
-                  <span className="bg-amber-500 text-slate-950 text-[10px] font-extrabold px-1.5 py-0.5 rounded-full">
-                    {pendaftarKontributor.length}
-                  </span>
-                )}
-              </button>
-              <button
-                onClick={() => setActiveTabKontributor('daftar-kontributor')}
-                className={`py-3 px-4 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
-                  activeTabKontributor === 'daftar-kontributor' ? 'border-amber-500 text-amber-700 bg-white' : 'border-transparent text-slate-500'
-                }`}
-              >
-                <Users className="w-4 h-4" /> Akun Kontributor Aktif ({akunKontributorList.length})
+                <Users className="w-4 h-4" /> Akun Aktif ({akunKontributorList.length})
               </button>
             </div>
 
-            {activeTabKontributor === 'moderasi-ebook' && (
-              <div>
-                <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-600">Daftar Pengajuan Naskah E-Book dari Kontributor</span>
-                  <button onClick={fetchData} className="p-2 text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 cursor-pointer">
-                    <RefreshCw className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 text-slate-600 border-b border-slate-100">
-                      <tr>
-                        <th className="p-4">Judul E-Book</th>
-                        <th className="p-4">Pengunggah / Kontributor</th>
-                        <th className="p-4">Kategori</th>
-                        <th className="p-4">Status</th>
-                        <th className="p-4 text-center">Keputusan Moderasi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {ebookList.map((ebook) => (
-                        <tr key={ebook.id} className="hover:bg-slate-50">
-                          <td className="p-4 font-bold text-slate-900">{ebook.judul}</td>
-                          <td className="p-4 text-slate-600">{ebook.pengunggah || 'Anggota Kontributor'}</td>
-                          <td className="p-4">
-                            <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md text-[10px] font-bold">
-                              {ebook.kategori || 'Umum'}
-                            </span>
-                          </td>
-                          <td className="p-4">
-                            <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full ${
-                              ebook.status === 'Disetujui' ? 'bg-emerald-100 text-emerald-800' : 
-                              ebook.status === 'Ditolak' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'
-                            }`}>
-                              {ebook.status || 'Pending'}
-                            </span>
-                          </td>
-                          <td className="p-4 text-center">
-                            <div className="flex justify-center gap-2">
-                              <button 
-                                onClick={() => handleUpdateEbookStatus(ebook.id, 'Disetujui')}
-                                className="px-3 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold rounded-lg flex items-center gap-1 transition-all cursor-pointer"
-                              >
-                                <Check className="w-3.5 h-3.5" /> Setujui
-                              </button>
-                              <button 
-                                onClick={() => handleUpdateEbookStatus(ebook.id, 'Ditolak')}
-                                className="px-3 py-1 bg-red-50 text-red-700 hover:bg-red-100 font-bold rounded-lg flex items-center gap-1 transition-all cursor-pointer"
-                              >
-                                <Ban className="w-3.5 h-3.5" /> Tolak
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                      {ebookList.length === 0 && (
-                        <tr>
-                          <td colSpan={5} className="p-8 text-center text-slate-400">
-                            Belum ada pengajuan E-Book yang memerlukan moderasi saat ini.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-            {activeTabKontributor === 'persetujuan-kontributor' && (
+            {activeTabKontributorOnly === 'persetujuan' && (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-600 border-b border-slate-100">
@@ -1490,16 +1782,10 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                         <td className="p-4 max-w-xs text-slate-600">{item.alasan}</td>
                         <td className="p-4 text-center">
                           <div className="flex justify-center gap-2">
-                            <button
-                              onClick={() => handleApproveKontributor(item)}
-                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg flex items-center gap-1.5 shadow-sm cursor-pointer"
-                            >
+                            <button onClick={() => handleApproveKontributor(item)} className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg flex items-center gap-1.5 shadow-sm cursor-pointer">
                               <Send className="w-3.5 h-3.5" /> Setujui & Kirim WA
                             </button>
-                            <button
-                              onClick={() => handleRejectKontributor(item)}
-                              className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 font-bold rounded-lg flex items-center gap-1 cursor-pointer"
-                            >
+                            <button onClick={() => handleRejectKontributor(item)} className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 font-bold rounded-lg flex items-center gap-1 cursor-pointer">
                               <XCircle className="w-3.5 h-3.5" /> Tolak
                             </button>
                           </div>
@@ -1507,18 +1793,14 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                       </tr>
                     ))}
                     {pendaftarKontributor.length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="p-8 text-center text-slate-400">
-                          Semua pendaftaran akun kontributor sudah diproses.
-                        </td>
-                      </tr>
+                      <tr><td colSpan={5} className="p-8 text-center text-slate-400">Semua pendaftaran akun kontributor sudah diproses.</td></tr>
                     )}
                   </tbody>
                 </table>
               </div>
             )}
 
-            {activeTabKontributor === 'daftar-kontributor' && (
+            {activeTabKontributorOnly === 'aktif' && (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-600 border-b border-slate-100">
@@ -1542,27 +1824,17 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                           <div className="text-[11px] text-slate-400">WA: {k.wa}</div>
                         </td>
                         <td className="p-4">
-                          <span className="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-extrabold">
-                            {k.status}
-                          </span>
+                          <span className="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-extrabold">{k.status}</span>
                         </td>
                         <td className="p-4 text-center">
-                          <button
-                            onClick={() => handleDeleteKontributor(k)}
-                            className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer"
-                            title="Nonaktifkan Akun Kontributor"
-                          >
+                          <button onClick={() => handleDeleteKontributor(k)} className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer" title="Nonaktifkan Akun Kontributor">
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </td>
                       </tr>
                     ))}
                     {akunKontributorList.length === 0 && (
-                      <tr>
-                        <td colSpan={6} className="p-8 text-center text-slate-400">
-                          Belum ada akun kontributor aktif.
-                        </td>
-                      </tr>
+                      <tr><td colSpan={6} className="p-8 text-center text-slate-400">Belum ada akun kontributor aktif.</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -1572,9 +1844,153 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         </div>
       )}
 
-      {/* ================================================================= */}
-      {/* 4. VIEW: KATALOG BUKU FISIK & EKSPOR LAPORAN                     */}
-      {/* ================================================================= */}
+      {/* 3C. VIEW: PENGELOLA PERPUSTAKAAN & LOG AKTIVITAS */}
+      {currentMenu === 'pengelola' && (
+        <div className="space-y-6 animate-fade-in">
+          <div>
+            <h2 className="text-xl font-extrabold text-slate-900">Pengelola Perpustakaan & Log Aktivitas</h2>
+            <p className="text-xs text-slate-500">Verifikasi unit perpustakaan binaan, pantau akun aktif, serta lihat riwayat perubahan data lintas peran.</p>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="flex flex-wrap border-b border-slate-200 bg-slate-50 px-6">
+              <button
+                onClick={() => setActiveTabPengelola('persetujuan')}
+                className={`py-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 cursor-pointer ${
+                  activeTabPengelola === 'persetujuan' ? 'border-teal-600 text-teal-700 bg-white' : 'border-transparent text-slate-500'
+                }`}
+              >
+                <Building2 className="w-4 h-4" /> Pendaftar Baru ({pendaftarPengelola.length})
+              </button>
+              <button
+                onClick={() => setActiveTabPengelola('aktif')}
+                className={`py-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 cursor-pointer ${
+                  activeTabPengelola === 'aktif' ? 'border-teal-600 text-teal-700 bg-white' : 'border-transparent text-slate-500'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4" /> Akun Aktif ({akunPengelolaList.length})
+              </button>
+              <button
+                onClick={() => setActiveTabPengelola('log')}
+                className={`py-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 cursor-pointer ${
+                  activeTabPengelola === 'log' ? 'border-amber-500 text-amber-700 bg-white' : 'border-transparent text-slate-500'
+                }`}
+              >
+                <History className="w-4 h-4" /> Log Aktivitas ({logAktivitas.length})
+              </button>
+            </div>
+
+            {activeTabPengelola === 'persetujuan' && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-100">
+                    <tr>
+                      <th className="p-4">Nama Unit Perpustakaan</th>
+                      <th className="p-4">Jenis & Kecamatan</th>
+                      <th className="p-4">Penanggung Jawab</th>
+                      <th className="p-4">WhatsApp & NPP</th>
+                      <th className="p-4 text-center">Aksi Verifikasi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {pendaftarPengelola.map((item) => (
+                      <tr key={item.id} className="hover:bg-slate-50">
+                        <td className="p-4 font-bold text-slate-900">{item.nama_unit}</td>
+                        <td className="p-4 text-slate-600">
+                          <div>{item.jenis}</div>
+                          <div className="text-[11px] text-slate-400">Kec. {item.kecamatan}</div>
+                        </td>
+                        <td className="p-4 font-bold text-slate-800">{item.penanggung_jawab}</td>
+                        <td className="p-4">
+                          <div className="font-bold text-teal-700">WA: {item.wa}</div>
+                          <div className="text-[11px] text-slate-400">NPP: {item.nomor_npp || '-'}</div>
+                        </td>
+                        <td className="p-4 text-center">
+                          <div className="flex justify-center gap-2">
+                            <button onClick={() => handleApprovePengelola(item)} className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-lg flex items-center gap-1.5 shadow-sm cursor-pointer">
+                              <Send className="w-3.5 h-3.5" /> Setujui & Kirim WA
+                            </button>
+                            <button onClick={() => handleRejectPengelola(item)} className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 font-bold rounded-lg flex items-center gap-1 cursor-pointer">
+                              <XCircle className="w-3.5 h-3.5" /> Tolak
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {pendaftarPengelola.length === 0 && (
+                      <tr><td colSpan={5} className="p-8 text-center text-slate-400">Tidak ada pengajuan akun pengelola perpustakaan yang menunggu verifikasi.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {activeTabPengelola === 'aktif' && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-100">
+                    <tr>
+                      <th className="p-4">Username</th>
+                      <th className="p-4">Nama Unit Perpustakaan</th>
+                      <th className="p-4">WhatsApp</th>
+                      <th className="p-4">Status</th>
+                      <th className="p-4 text-center">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {akunPengelolaList.map((k) => (
+                      <tr key={k.id} className="hover:bg-slate-50">
+                        <td className="p-4 font-mono font-bold text-slate-900">{k.username}</td>
+                        <td className="p-4 font-bold text-slate-800">{k.nama}</td>
+                        <td className="p-4 text-slate-600">{k.wa || '-'}</td>
+                        <td className="p-4">
+                          <span className="px-2.5 py-1 bg-teal-100 text-teal-800 rounded-full text-[10px] font-extrabold">{k.status}</span>
+                        </td>
+                        <td className="p-4 text-center">
+                          <button onClick={() => handleDeletePengelola(k)} className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer" title="Nonaktifkan Akun Pengelola">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {akunPengelolaList.length === 0 && (
+                      <tr><td colSpan={5} className="p-8 text-center text-slate-400">Belum ada akun pengelola perpustakaan aktif di database.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {activeTabPengelola === 'log' && (
+              <div className="divide-y divide-slate-100 max-h-[60vh] overflow-y-auto">
+                {logAktivitas.map((log) => (
+                  <div key={log.id} className="p-4 flex items-start justify-between gap-4 hover:bg-slate-50">
+                    <div>
+                      <span className={`inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full mr-2 ${
+                        log.actor_role === 'pengelola_perpus' ? 'bg-teal-100 text-teal-800' : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {log.actor_role === 'pengelola_perpus' ? 'Pengelola Unit' : 'Petugas'}
+                      </span>
+                      <span className="text-xs font-extrabold text-slate-900">{log.actor_name}</span>
+                      <p className="text-xs font-bold text-slate-700 mt-1">{log.aksi}</p>
+                      <p className="text-[11px] text-slate-500">{log.detail}</p>
+                    </div>
+                    <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                      {new Date(log.created_at).toLocaleString('id-ID', {
+                        day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
+                      })}
+                    </span>
+                  </div>
+                ))}
+                {logAktivitas.length === 0 && (
+                  <p className="p-8 text-center text-xs text-slate-400">Belum ada log aktivitas tercatat.</p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 4. VIEW: KATALOG BUKU FISIK & EKSPOR LAPORAN */}
       {currentMenu === 'katalog' && (
         <div className="space-y-6 animate-fade-in">
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
@@ -1585,22 +2001,22 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               </div>
               {activeTabKatalog === 'buku-fisik' && (
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <button 
+                  <button
                     onClick={handleExportBooksToExcel}
                     className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl flex items-center gap-2 transition-all cursor-pointer"
                   >
                     <Download className="w-4 h-4 text-slate-600" /> Export File Excel
                   </button>
 
-                  <button 
+                  <button
                     onClick={() => openModal('import-excel')}
                     className="px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-bold rounded-xl flex items-center gap-2 transition-all cursor-pointer"
                   >
                     <Upload className="w-4 h-4 text-emerald-600" /> Import File Excel
                   </button>
 
-                  <button 
-                    onClick={() => openModal('tambah-buku')} 
+                  <button
+                    onClick={() => openModal('tambah-buku')}
                     className="bg-amber-500 hover:bg-amber-600 text-slate-900 px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm transition-all cursor-pointer"
                   >
                     <Plus className="w-4 h-4" /> Tambah Buku Fisik
@@ -1610,14 +2026,14 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
             </div>
 
             <div className="flex border-b border-slate-200 bg-slate-50 px-6">
-              <button 
-                onClick={() => setActiveTabKatalog('buku-fisik')} 
+              <button
+                onClick={() => setActiveTabKatalog('buku-fisik')}
                 className={`py-3 px-4 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${activeTabKatalog === 'buku-fisik' ? 'border-amber-500 text-amber-700 bg-white' : 'border-transparent text-slate-500'}`}
               >
                 <BookOpen className="w-4 h-4" /> Manajemen Katalog Buku Fisik
               </button>
-              <button 
-                onClick={() => setActiveTabKatalog('ekspor-laporan')} 
+              <button
+                onClick={() => setActiveTabKatalog('ekspor-laporan')}
                 className={`py-3 px-4 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${activeTabKatalog === 'ekspor-laporan' ? 'border-amber-500 text-amber-700 bg-white' : 'border-transparent text-slate-500'}`}
               >
                 <Download className="w-4 h-4" /> Ekspor Laporan Bulanan
@@ -1629,12 +2045,12 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                 <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
                   <div className="relative w-full sm:w-80">
                     <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-                    <input 
-                      type="text" 
-                      placeholder="Cari judul, penulis, atau ISBN..." 
+                    <input
+                      type="text"
+                      placeholder="Cari judul, penulis, atau ISBN..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-4 py-2 text-xs focus:outline-none focus:border-amber-500" 
+                      className="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-4 py-2 text-xs focus:outline-none focus:border-amber-500"
                     />
                   </div>
                   <button onClick={fetchData} className="p-2 text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 cursor-pointer">
@@ -1660,9 +2076,9 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                           <tr key={buku.id} className="hover:bg-slate-50">
                             <td className="p-4 text-center">
                               {buku.cover_url ? (
-                                <img 
-                                  src={buku.cover_url} 
-                                  alt={buku.judul} 
+                                <img
+                                  src={buku.cover_url}
+                                  alt={buku.judul}
                                   className="w-11 h-15 object-cover rounded-lg shadow-sm mx-auto border border-slate-200"
                                   onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
                                 />
@@ -1688,17 +2104,17 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                             </td>
                             <td className="p-4 text-center">
                               <div className="flex justify-center gap-1.5">
-                                <button 
+                                <button
                                   onClick={() => openModal('edit-buku', buku)}
                                   className="p-2 text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors cursor-pointer"
                                 >
-                                  <Edit3 className="w-3.5 h-3.5"/>
+                                  <Edit3 className="w-3.5 h-3.5" />
                                 </button>
-                                <button 
+                                <button
                                   onClick={() => handleDeleteBook(buku.id, buku.judul)}
                                   className="p-2 text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition-colors cursor-pointer"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5"/>
+                                  <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               </div>
                             </td>
@@ -1727,21 +2143,21 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                   <p className="text-xs text-slate-500 mt-1">Unduh rekapitulasi lengkap data katalog buku, riwayat peminjaman, maupun riwayat pengunjung dalam format Excel (.XLSX).</p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <button 
+                  <button
                     onClick={handleExportBooksToExcel}
                     className="p-4 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl flex flex-col items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
                   >
                     <Download className="w-5 h-5 text-amber-400" />
                     <span className="font-bold text-xs">Laporan Katalog Buku (.XLSX)</span>
                   </button>
-                  <button 
+                  <button
                     onClick={handleExportLoansToExcel}
                     className="p-4 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-2xl flex flex-col items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
                   >
                     <Download className="w-5 h-5" />
                     <span className="font-black text-xs">Riwayat Peminjaman (.XLSX)</span>
                   </button>
-                  <button 
+                  <button
                     onClick={handleExportGuestsToExcel}
                     className="p-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl flex flex-col items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
                   >
@@ -1755,9 +2171,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         </div>
       )}
 
-      {/* ================================================================= */}
-      {/* 5. VIEW: PENGATURAN AKUN                                         */}
-      {/* ================================================================= */}
+      {/* 5. VIEW: PENGATURAN AKUN */}
       {(currentMenu === 'pengaturan' || currentMenu === 'pengaturan-akun') && (
         <div className="space-y-6 max-w-4xl animate-fade-in">
           <div>
@@ -1784,20 +2198,20 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               <form onSubmit={handleSaveProfile} className="space-y-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Nama Lengkap Petugas</label>
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     value={profileNama}
                     onChange={(e) => setProfileNama(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold focus:outline-none focus:border-amber-500" 
+                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold focus:outline-none focus:border-amber-500"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Alamat Email Perpustakaan</label>
-                  <input 
-                    type="email" 
+                  <input
+                    type="email"
                     value={profileEmail}
                     onChange={(e) => setProfileEmail(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold focus:outline-none focus:border-amber-500" 
+                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold focus:outline-none focus:border-amber-500"
                   />
                 </div>
                 <button type="submit" className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition-all cursor-pointer">
@@ -1815,22 +2229,22 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               <form onSubmit={handleUpdatePassword} className="space-y-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Kata Sandi Saat Ini</label>
-                  <input 
-                    type="password" 
-                    placeholder="••••••••" 
+                  <input
+                    type="password"
+                    placeholder="••••••••"
                     value={oldPassword}
                     onChange={(e) => setOldPassword(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500" 
+                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Kata Sandi Baru</label>
-                  <input 
-                    type="password" 
-                    placeholder="••••••••" 
+                  <input
+                    type="password"
+                    placeholder="••••••••"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500" 
+                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500"
                   />
                 </div>
                 <button type="submit" className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-xs rounded-xl transition-all cursor-pointer">
@@ -1849,10 +2263,10 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                     <p className="font-bold text-xs text-slate-900">Notifikasi WhatsApp Peminjaman</p>
                     <p className="text-[10px] text-slate-500">Kirim pengingat otomatis jatuh tempo ke peminjam</p>
                   </div>
-                  <input 
-                    type="checkbox" 
-                    checked={notifWa} 
-                    onChange={(e) => setNotifWa(e.target.checked)} 
+                  <input
+                    type="checkbox"
+                    checked={notifWa}
+                    onChange={(e) => setNotifWa(e.target.checked)}
                     className="w-4 h-4 accent-amber-500 cursor-pointer"
                   />
                 </div>
@@ -1861,10 +2275,10 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                     <p className="font-bold text-xs text-slate-900">Email Laporan Harian</p>
                     <p className="text-[10px] text-slate-500">Kirim statistik harian ke email petugas</p>
                   </div>
-                  <input 
-                    type="checkbox" 
-                    checked={notifEmail} 
-                    onChange={(e) => setNotifEmail(e.target.checked)} 
+                  <input
+                    type="checkbox"
+                    checked={notifEmail}
+                    onChange={(e) => setNotifEmail(e.target.checked)}
                     className="w-4 h-4 accent-amber-500 cursor-pointer"
                   />
                 </div>
@@ -1874,17 +2288,12 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         </div>
       )}
 
-      {/* ================================================================= */}
-      {/* MODAL 1: TAMBAH BUKU FISIK BARU (KATALOG)                        */}
-      {/* ================================================================= */}
+      {/* MODAL 1: TAMBAH BUKU FISIK BARU */}
       {isModalOpen && modalType === 'tambah-buku' && (
         <div className="fixed inset-0 bg-slate-900/60 z-[100] flex items-center justify-center p-4 backdrop-blur-sm overflow-y-auto">
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 relative border border-slate-100 my-8">
-            <button 
-              onClick={closeModal} 
-              className="absolute top-5 right-5 text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-all cursor-pointer"
-            >
-              <X className="w-5 h-5"/>
+            <button onClick={closeModal} className="absolute top-5 right-5 text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-all cursor-pointer">
+              <X className="w-5 h-5" />
             </button>
 
             <h3 className="font-extrabold text-slate-900 text-lg mb-1">Tambah Buku Fisik Baru</h3>
@@ -1892,14 +2301,14 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
 
             {showAddBookScanner ? (
               <div className="mb-4">
-                <CameraScanner 
+                <CameraScanner
                   onScanSuccess={(scannedCode) => {
                     setNewBarcode(scannedCode);
                     setShowAddBookScanner(false);
-                  }} 
+                  }}
                 />
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   onClick={() => setShowAddBookScanner(false)}
                   className="w-full mt-2 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer"
                 >
@@ -1907,7 +2316,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                 </button>
               </div>
             ) : (
-              <button 
+              <button
                 type="button"
                 onClick={() => setShowAddBookScanner(true)}
                 className="w-full mb-4 py-3 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs rounded-2xl flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
@@ -1919,25 +2328,25 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
             <form onSubmit={handleSaveNewBook} className="space-y-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Kode Barcode Fisik (ISBN) *</label>
-                <input 
-                  type="text" 
-                  required 
+                <input
+                  type="text"
+                  required
                   value={newBarcode}
                   onChange={(e) => setNewBarcode(e.target.value)}
-                  placeholder="Hasil scan barcode atau ketik manual..." 
-                  className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-mono font-bold focus:outline-none focus:border-amber-500" 
+                  placeholder="Hasil scan barcode atau ketik manual..."
+                  className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-mono font-bold focus:outline-none focus:border-amber-500"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Judul Buku *</label>
-                <input 
-                  type="text" 
-                  required 
+                <input
+                  type="text"
+                  required
                   value={newJudul}
                   onChange={(e) => setNewJudul(e.target.value)}
-                  placeholder="Masukkan judul lengkap buku..." 
-                  className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500" 
+                  placeholder="Masukkan judul lengkap buku..."
+                  className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500"
                 />
               </div>
 
@@ -1947,17 +2356,17 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                   <span className="text-[10px] text-slate-400 font-normal">(Opsional)</span>
                 </label>
                 <div className="flex gap-2 items-center">
-                  <input 
-                    type="url" 
+                  <input
+                    type="url"
                     value={bookCoverUrl}
                     onChange={(e) => setBookCoverUrl(e.target.value)}
-                    placeholder="https://images.unsplash.com/photo-..." 
-                    className="flex-1 bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500" 
+                    placeholder="https://images.unsplash.com/photo-..."
+                    className="flex-1 bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500"
                   />
                   {bookCoverUrl && (
-                    <img 
-                      src={bookCoverUrl} 
-                      alt="Preview Cover" 
+                    <img
+                      src={bookCoverUrl}
+                      alt="Preview Cover"
                       className="w-9 h-11 object-cover rounded-md border border-amber-300 shadow-sm"
                       onError={(e) => (e.currentTarget.style.display = 'none')}
                     />
@@ -1968,18 +2377,18 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Penulis *</label>
-                  <input 
-                    type="text" 
-                    required 
+                  <input
+                    type="text"
+                    required
                     value={newPenulis}
                     onChange={(e) => setNewPenulis(e.target.value)}
-                    placeholder="Nama penulis" 
-                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500" 
+                    placeholder="Nama penulis"
+                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Kategori</label>
-                  <select 
+                  <select
                     value={newKategori}
                     onChange={(e) => setNewKategori(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold outline-none"
@@ -1995,28 +2404,28 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Lokasi Rak</label>
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     value={newRak}
                     onChange={(e) => setNewRak(e.target.value)}
-                    placeholder="Contoh: Rak A-02" 
-                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500" 
+                    placeholder="Contoh: Rak A-02"
+                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Stok Awal</label>
-                  <input 
-                    type="number" 
+                  <input
+                    type="number"
                     min="1"
                     value={newStok}
                     onChange={(e) => setNewStok(Number(e.target.value))}
-                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold focus:outline-none focus:border-amber-500" 
+                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold focus:outline-none focus:border-amber-500"
                   />
                 </div>
               </div>
 
-              <button 
-                type="submit" 
+              <button
+                type="submit"
                 disabled={isSavingBook}
                 className="w-full py-3 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-900 font-bold text-xs rounded-xl shadow-md mt-4 transition-all cursor-pointer"
               >
@@ -2027,17 +2436,12 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         </div>
       )}
 
-      {/* ================================================================= */}
-      {/* MODAL 2: EDIT BUKU FISIK                                         */}
-      {/* ================================================================= */}
+      {/* MODAL 2: EDIT BUKU FISIK */}
       {isModalOpen && modalType === 'edit-buku' && (
         <div className="fixed inset-0 bg-slate-900/60 z-[100] flex items-center justify-center p-4 backdrop-blur-sm overflow-y-auto">
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 relative border border-slate-100 my-8">
-            <button 
-              onClick={closeModal} 
-              className="absolute top-5 right-5 text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-all cursor-pointer"
-            >
-              <X className="w-5 h-5"/>
+            <button onClick={closeModal} className="absolute top-5 right-5 text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-all cursor-pointer">
+              <X className="w-5 h-5" />
             </button>
 
             <h3 className="font-extrabold text-slate-900 text-lg mb-1">Edit Detail Buku Fisik</h3>
@@ -2046,23 +2450,23 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
             <form onSubmit={handleUpdateBook} className="space-y-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Kode Barcode (ISBN) *</label>
-                <input 
-                  type="text" 
-                  required 
+                <input
+                  type="text"
+                  required
                   value={editBarcode}
                   onChange={(e) => setEditBarcode(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-mono font-bold focus:outline-none focus:border-amber-500" 
+                  className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-mono font-bold focus:outline-none focus:border-amber-500"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Judul Buku *</label>
-                <input 
-                  type="text" 
-                  required 
+                <input
+                  type="text"
+                  required
                   value={editJudul}
                   onChange={(e) => setEditJudul(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500" 
+                  className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500"
                 />
               </div>
 
@@ -2072,16 +2476,16 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                   <span className="text-[10px] text-slate-400 font-normal">(Opsional)</span>
                 </label>
                 <div className="flex gap-2 items-center">
-                  <input 
-                    type="url" 
+                  <input
+                    type="url"
                     value={bookCoverUrl}
                     onChange={(e) => setBookCoverUrl(e.target.value)}
-                    className="flex-1 bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500" 
+                    className="flex-1 bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500"
                   />
                   {bookCoverUrl && (
-                    <img 
-                      src={bookCoverUrl} 
-                      alt="Preview Cover" 
+                    <img
+                      src={bookCoverUrl}
+                      alt="Preview Cover"
                       className="w-9 h-11 object-cover rounded-md border border-amber-300 shadow-sm"
                       onError={(e) => (e.currentTarget.style.display = 'none')}
                     />
@@ -2092,17 +2496,17 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Penulis *</label>
-                  <input 
-                    type="text" 
-                    required 
+                  <input
+                    type="text"
+                    required
                     value={editPenulis}
                     onChange={(e) => setEditPenulis(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500" 
+                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Kategori</label>
-                  <select 
+                  <select
                     value={editKategori}
                     onChange={(e) => setEditKategori(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold outline-none"
@@ -2118,27 +2522,27 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Lokasi Rak</label>
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     value={editRak}
                     onChange={(e) => setEditRak(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500" 
+                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Stok Eksemplar</label>
-                  <input 
-                    type="number" 
+                  <input
+                    type="number"
                     min="0"
                     value={editStok}
                     onChange={(e) => setEditStok(Number(e.target.value))}
-                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold focus:outline-none focus:border-amber-500" 
+                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold focus:outline-none focus:border-amber-500"
                   />
                 </div>
               </div>
 
-              <button 
-                type="submit" 
+              <button
+                type="submit"
                 disabled={isSavingBook}
                 className="w-full py-3 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-900 font-bold text-xs rounded-xl shadow-md mt-4 transition-all cursor-pointer"
               >
@@ -2149,41 +2553,36 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         </div>
       )}
 
-      {/* ================================================================= */}
-      {/* MODAL 3: IMPORT MASSAL BUKU DARI EXCEL                            */}
-      {/* ================================================================= */}
+      {/* MODAL 3: IMPORT MASSAL BUKU DARI EXCEL */}
       {isModalOpen && modalType === 'import-excel' && (
         <div className="fixed inset-0 bg-slate-900/60 z-[100] flex items-center justify-center p-4 backdrop-blur-sm overflow-y-auto">
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl p-6 relative border border-slate-100 my-8">
-            <button 
-              onClick={closeModal} 
-              className="absolute top-5 right-5 text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 cursor-pointer"
-            >
-              <X className="w-5 h-5"/>
+            <button onClick={closeModal} className="absolute top-5 right-5 text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 cursor-pointer">
+              <X className="w-5 h-5" />
             </button>
 
             <h3 className="font-extrabold text-slate-900 text-lg mb-1">Import Massal Buku dari Excel (.XLSX / .CSV)</h3>
             <p className="text-xs text-slate-500 mb-4">Unduh template Excel, isi daftar buku, lalu unggah untuk pratinjau sebelum disimpan.</p>
 
             <div className="flex flex-col sm:flex-row gap-3 mb-4">
-              <button 
-                type="button" 
+              <button
+                type="button"
                 onClick={handleDownloadTemplate}
                 className="flex-1 py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl flex items-center justify-center gap-2 border border-slate-300 transition-all cursor-pointer"
               >
                 <Download className="w-4 h-4 text-emerald-600" /> 1. Unduh Template Excel (.XLSX)
               </button>
 
-              <label 
-                htmlFor="excel-file-input" 
+              <label
+                htmlFor="excel-file-input"
                 className="flex-1 py-2.5 px-4 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-bold rounded-xl flex items-center justify-center gap-2 border border-emerald-300 transition-all cursor-pointer"
               >
                 <Upload className="w-4 h-4 text-emerald-600" /> 2. Pilih File Excel Anda
-                <input 
-                  type="file" 
-                  accept=".xlsx, .xls, .csv" 
+                <input
+                  type="file"
+                  accept=".xlsx, .xls, .csv"
                   onChange={handleFileUpload}
-                  className="hidden" 
+                  className="hidden"
                   id="excel-file-input"
                 />
               </label>
@@ -2195,8 +2594,8 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                   <span className="text-xs font-bold text-amber-900">
                     Ditemukan {previewImportData.length} baris data buku siap diimpor:
                   </span>
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     onClick={() => setPreviewImportData([])}
                     className="text-[11px] text-red-600 font-bold hover:underline cursor-pointer"
                   >
@@ -2229,8 +2628,8 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                   </table>
                 </div>
 
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   disabled={isImporting}
                   onClick={handleConfirmBulkImport}
                   className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-black text-xs rounded-xl shadow-md transition-all cursor-pointer"
@@ -2249,17 +2648,12 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         </div>
       )}
 
-      {/* ================================================================= */}
-      {/* MODAL 4: TRANSAKSI PEMINJAMAN (MAKSIMAL 3 HARI)                  */}
-      {/* ================================================================= */}
+      {/* MODAL 4: TRANSAKSI PEMINJAMAN */}
       {isModalOpen && modalType === 'peminjaman' && (
         <div className="fixed inset-0 bg-slate-900/60 z-[100] flex items-center justify-center p-4 backdrop-blur-sm overflow-y-auto">
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 relative border border-slate-100 my-8">
-            <button 
-              onClick={closeModal} 
-              className="absolute top-5 right-5 text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-all cursor-pointer"
-            >
-              <X className="w-5 h-5"/>
+            <button onClick={closeModal} className="absolute top-5 right-5 text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-all cursor-pointer">
+              <X className="w-5 h-5" />
             </button>
 
             <h3 className="font-extrabold text-slate-900 text-lg mb-1">Transaksi Peminjaman</h3>
@@ -2267,11 +2661,9 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
 
             {showLoanScanner ? (
               <div className="mb-4">
-                <CameraScanner 
-                  onScanSuccess={(barcode) => handleLookupBook(barcode)} 
-                />
-                <button 
-                  type="button" 
+                <CameraScanner onScanSuccess={(barcode) => handleLookupBook(barcode)} />
+                <button
+                  type="button"
                   onClick={() => setShowLoanScanner(false)}
                   className="w-full mt-2 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer"
                 >
@@ -2279,7 +2671,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                 </button>
               </div>
             ) : (
-              <button 
+              <button
                 type="button"
                 onClick={() => setShowLoanScanner(true)}
                 className="w-full mb-4 py-3 bg-amber-500 hover:bg-amber-600 text-slate-900 font-bold text-xs rounded-2xl flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
@@ -2291,17 +2683,17 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
             <div className="relative mb-4">
               <label className="block text-xs font-bold text-slate-700 mb-1">Cari Berdasarkan Judul Buku atau Barcode</label>
               <div className="flex gap-2">
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   value={searchBarcode}
                   onChange={handleSearchInputChange}
                   onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleLookupBook(searchBarcode))}
-                  placeholder="Ketik judul buku (misal: 'laskar') / Scan barcode..." 
+                  placeholder="Ketik judul buku (misal: 'laskar') / Scan barcode..."
                   className="flex-1 bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold focus:outline-none focus:border-amber-500"
                 />
                 {searchBarcode && (
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     onClick={() => { setSearchBarcode(''); setBookSuggestions([]); setScannedBook(null); }}
                     className="px-3 bg-slate-200 text-slate-600 font-bold text-xs rounded-xl hover:bg-slate-300 cursor-pointer"
                   >
@@ -2313,7 +2705,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
               {bookSuggestions.length > 0 && (
                 <div className="absolute top-full left-0 right-0 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 max-h-48 overflow-y-auto mt-1 divide-y divide-slate-100">
                   {bookSuggestions.map((book) => (
-                    <div 
+                    <div
                       key={book.id}
                       onClick={() => handleSelectBookFromSuggestion(book)}
                       className="p-3 hover:bg-amber-50 cursor-pointer flex items-center justify-between transition-colors"
@@ -2357,37 +2749,37 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
             <form onSubmit={handleCreateLoan} className="space-y-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Nama Peminjam / Anggota *</label>
-                <input 
-                  type="text" 
-                  required 
+                <input
+                  type="text"
+                  required
                   value={namaPeminjam}
                   onChange={(e) => setNamaPeminjam(e.target.value)}
-                  placeholder="Nama lengkap peminjam" 
-                  className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500" 
+                  placeholder="Nama lengkap peminjam"
+                  className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">ID / NIS Anggota *</label>
-                  <input 
-                    type="text" 
-                    required 
+                  <input
+                    type="text"
+                    required
                     value={idAnggota}
                     onChange={(e) => setIdAnggota(e.target.value)}
-                    placeholder="Contoh: 2026001" 
-                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500" 
+                    placeholder="Contoh: 2026001"
+                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">No. WhatsApp *</label>
-                  <input 
-                    type="text" 
-                    required 
+                  <input
+                    type="text"
+                    required
                     value={noWa}
                     onChange={(e) => setNoWa(e.target.value)}
-                    placeholder="0812345678..." 
-                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500" 
+                    placeholder="0812345678..."
+                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-500"
                   />
                 </div>
               </div>
@@ -2396,7 +2788,7 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Durasi Peminjaman <span className="text-amber-700 font-normal">(Maksimal 3 Hari)</span>
                 </label>
-                <select 
+                <select
                   value={durasiPinjam}
                   onChange={(e) => setDurasiPinjam(Number(e.target.value))}
                   className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold outline-none focus:border-amber-500"
@@ -2407,8 +2799,8 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
                 </select>
               </div>
 
-              <button 
-                type="submit" 
+              <button
+                type="submit"
                 disabled={!scannedBook || scannedBook.stok <= 0 || isProcessingLoan}
                 className="w-full py-3 bg-amber-500 hover:bg-amber-600 disabled:bg-slate-200 disabled:text-slate-400 text-slate-900 font-bold text-xs rounded-xl shadow-md mt-4 transition-all cursor-pointer"
               >
@@ -2419,9 +2811,79 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
         </div>
       )}
 
-      {/* ================================================================= */}
-      {/* CUSTOM POP-UP NOTIFIKASI MODAL                                    */}
-      {/* ================================================================= */}
+      {/* MODAL DETAIL UNIVERSAL & PRATINJAU E-BOOK */}
+      {detailModal && (
+        <div className="fixed inset-0 bg-slate-900/70 z-[150] flex items-center justify-center p-4 backdrop-blur-sm">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden border border-slate-100">
+            <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-slate-900">{detailModal.title}</h3>
+              <button onClick={() => setDetailModal(null)} className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-4 text-xs">
+              {detailModal.type === 'ebook' ? (
+                <>
+                  <div className="flex flex-col sm:flex-row gap-5">
+                    {detailModal.item.cover_url && (
+                      <img src={detailModal.item.cover_url} alt={detailModal.item.judul} className="w-32 h-44 object-cover rounded-xl border border-slate-200 shrink-0" />
+                    )}
+                    <div className="space-y-2 flex-1">
+                      <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                        {detailModal.item.kategori || 'Umum'} • {detailModal.item.status || 'Pending'}
+                      </span>
+                      <p className="text-sm font-extrabold text-slate-900">{detailModal.item.judul}</p>
+                      <p className="text-slate-600">Penulis / Pengunggah: <strong>{detailModal.item.penulis || detailModal.item.pengunggah || '-'}</strong></p>
+                      <p className="text-slate-600">Biaya: <strong>{detailModal.item.is_paid || Number(detailModal.item.harga) > 0 ? `Berbayar (Rp ${Number(detailModal.item.harga || 0).toLocaleString('id-ID')})` : 'Gratis'}</strong></p>
+                      <p className="text-slate-600 leading-relaxed pt-1">{detailModal.item.deskripsi || detailModal.item.sinopsis || 'Tidak ada sinopsis tertulis.'}</p>
+                    </div>
+                  </div>
+
+                  {(detailModal.item.file_url || detailModal.item.pdf_url || detailModal.item.link_file) && (
+                    <a
+                      href={detailModal.item.file_url || detailModal.item.pdf_url || detailModal.item.link_file}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold"
+                    >
+                      <ExternalLink className="w-4 h-4" /> Buka / Pratinjau File E-Book
+                    </a>
+                  )}
+
+                  <div className="pt-4 border-t border-slate-100 flex flex-wrap gap-2">
+                    <button
+                      onClick={() => { handleUpdateEbookStatus(detailModal.item.id, 'Disetujui'); setDetailModal(null); }}
+                      className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Check className="w-4 h-4" /> Setujui & Tayangkan
+                    </button>
+                    <button
+                      onClick={() => { handleUpdateEbookStatus(detailModal.item.id, 'Ditolak'); setDetailModal(null); }}
+                      className="px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-700 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Ban className="w-4 h-4" /> Tolak Pengajuan
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {Object.entries(detailModal.item)
+                    .filter(([k]) => k !== 'password' && k !== 'fromDB')
+                    .map(([key, val]) => (
+                      <div key={key} className="p-3 bg-slate-50 border border-slate-100 rounded-xl">
+                        <p className="text-[10px] font-bold uppercase text-slate-400">{key.replace(/_/g, ' ')}</p>
+                        <p className="font-bold text-slate-800 mt-0.5 break-words">{val !== null && val !== undefined && val !== '' ? String(val) : '-'}</p>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CUSTOM POP-UP NOTIFIKASI MODAL */}
       {notice.show && (
         <div className="fixed inset-0 bg-slate-950/70 z-[200] flex items-center justify-center p-4 backdrop-blur-sm animate-fade-in">
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-6 text-center border border-slate-100 relative">
@@ -2441,8 +2903,8 @@ export default function PanelPetugas({ activeMenu = 'ringkasan', user }: PanelPe
             <button
               onClick={() => setNotice({ ...notice, show: false })}
               className={`w-full py-3 rounded-xl font-bold text-xs transition-all cursor-pointer shadow-md ${
-                notice.type === 'success' 
-                  ? 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-emerald-200' 
+                notice.type === 'success'
+                  ? 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-emerald-200'
                   : 'bg-slate-900 hover:bg-slate-800 text-white shadow-slate-300'
               }`}
             >

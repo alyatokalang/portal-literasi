@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://simpel-bonebol.vercel.app/sitemap.xml
